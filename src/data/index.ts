@@ -6,9 +6,11 @@ import { EN_CHAPTERS, EN_SOURCES, EN_TOPICS } from './en';
 /** 장 */
 export const CHAPTERS: { id: ChapterId; no: string; title: string; color: string; intro: string }[] = [
   { id: 'open', no: '먼저', title: '주먹만 한 펌프', color: '#ff7b80', intro: '하루도 쉬지 않는 펌프.' },
-  { id: 'beat', no: '제1장', title: '1초 안의 박동', color: '#ffd76a', intro: '1초도 안 되는 동안 일어나는 일.' },
-  { id: 'trip', no: '제2장', title: '피 한 방울의 여행', color: '#7fa6ff', intro: '온몸을 한 바퀴.' },
-  { id: 'finale', no: '제3장', title: '평생 뛰는 심장', color: '#ffffff', intro: '온몸을 한눈에.' },
+  { id: 'rooms', no: '제1장', title: '펌프의 생김새', color: '#ff9fb0', intro: '방 넷, 문 넷, 그리고 전기 신호.' },
+  { id: 'beat', no: '제2장', title: '1초 안의 박동', color: '#ffd76a', intro: '0.8초를 네 단계로.' },
+  { id: 'trip', no: '제3장', title: '피 한 방울의 여행', color: '#7fa6ff', intro: '폐에 한 번, 온몸에 한 번.' },
+  { id: 'change', no: '제4장', title: '달라지는 심장', color: '#7fe0b0', intro: '달릴 때, 그리고 내 맥박.' },
+  { id: 'finale', no: '제5장', title: '평생 뛰는 심장', color: '#ffffff', intro: '온몸을 한눈에.' },
 ];
 
 // 영어판: 같은 id·장면 순서의 영어 글로 덮어쓴다 (빠지거나 장면 수가 다르면 멈춘다)

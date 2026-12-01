@@ -5,7 +5,7 @@
  */
 import type { CamPreset, Stage } from '../view/HeartView';
 
-export type ChapterId = 'open' | 'beat' | 'trip' | 'finale';
+export type ChapterId = 'open' | 'rooms' | 'beat' | 'trip' | 'change' | 'finale';
 
 export interface Source {
   title: string;
@@ -35,8 +35,8 @@ export interface Scene {
   moves?: { to: CamPreset; at: number; dur: number }[];
   /** 피 한 방울(빛나는 점)을 보인다 */
   flow?: boolean;
-  /** 그림 패널: 'chart' = 계산한 압력 그래프와 지금 순간 */
-  panel?: 'chart';
+  /** 그림 패널: 'chart' = 계산한 압력 그래프와 지금 순간, 'hr' = 심박수 막대 + 그래프 + 계산 결과, 'pulse' = 맥박 재기 */
+  panel?: 'chart' | 'hr' | 'pulse';
   /** 피날레 (카메라가 t 를 따라 물러나며 돌고, 온몸의 혈관에 맥박이 번진다) */
   finale?: boolean;
   /** HUD 를 장면이 정한다 (없으면 화면 상태에서 계산) */

@@ -82,19 +82,85 @@ function chartSvg(): string {
     <line id="c-now" x1="${CL}" x2="${CL}" y1="${CT - 4}" y2="${CH - CB}" class="c-now"/>
   </svg>`;
 }
+/** 다큐 모드인지 (패널이 doc 보다 먼저 불릴 수 있어 늦게 채운다) */
+let docActive = () => false;
+/** 맥박 재기: 누른 시각들 */
+let taps: number[] = [];
+function tapBpm(): number | null {
+  if (taps.length < 4) return null;
+  const iv = taps.slice(1).map((t, i) => t - taps[i]).slice(-8).sort((x, y) => x - y);
+  const mid = iv[Math.floor(iv.length / 2)];
+  return Math.round(Math.min(170, Math.max(40, 60000 / mid)));
+}
+function hrOutHtml() {
+  const b = view.beatInfo();
+  return T.hrOut(Math.round(b.sv), b.co.toFixed(1), Math.round(b.sys), Math.round(b.dia));
+}
+function setPanelInset(el: HTMLElement) {
+  requestAnimationFrame(() => view.setPanelInset(innerWidth < 900 && !el.hidden ? el.getBoundingClientRect().height + 8 : 0));
+}
+/**
+ * 그림 패널: 'chart' 압력 그래프 · 'hr' 심박수 막대(움직이면 다시 계산) + 그래프 + 결과 · 'pulse' 맥박 재기.
+ * 다큐 모드에서는 조작 없이 그래프만.
+ */
 function helpPanel(sc: DataScene | undefined) {
   const el = $('panel');
-  if (!sc || sc.panel !== 'chart') {
-    if (el.dataset.k) { el.hidden = true; el.dataset.k = ''; view.setPanelInset(0); }
+  let kind = sc?.panel;
+  if (kind && docActive()) kind = 'chart';
+  if (!sc || !kind) {
+    if (el.dataset.k) { el.hidden = true; el.dataset.k = ''; el.classList.remove('live'); view.setPanelInset(0); }
     return;
   }
   const b = view.beatInfo();
-  if (el.dataset.k !== 'chart' || chartHr !== b.hr) {
-    el.dataset.k = 'chart';
-    chartHr = b.hr;
-    el.innerHTML = chartSvg();
+  if (el.dataset.k !== kind) {
+    el.dataset.k = kind;
+    chartHr = -1;
+    el.classList.toggle('live', kind !== 'chart');
+    if (kind === 'chart') el.innerHTML = '<div class="chart-wrap"></div>';
+    else if (kind === 'hr') {
+      el.innerHTML = `<div class="chart-wrap"></div>
+        <div class="hr-ctl"><input id="hr-range" type="range" min="50" max="170" step="1" aria-label="${esc(T.hrLabel(75))}"><span id="hr-val" class="hr-val"></span></div>
+        <div class="hr-pre">${T.hrPresets.map(([n, v]) => `<button type="button" data-hr="${v}">${esc(n)}</button>`).join('')}</div>
+        <p class="hr-out" id="hr-out"></p>`;
+      const r = el.querySelector<HTMLInputElement>('#hr-range')!;
+      const apply = (v: number) => { view.set({ hr: v }); r.value = String(v); };
+      r.addEventListener('input', () => apply(Number(r.value)));
+      el.querySelectorAll<HTMLButtonElement>('[data-hr]').forEach((x) => x.addEventListener('click', () => apply(Number(x.dataset.hr))));
+    } else {
+      taps = [];
+      el.innerHTML = `<p class="pl-how">${esc(T.pulseHow)}</p>
+        <div class="pl-row"><button type="button" class="pl-btn" id="pl-btn">${esc(T.pulseBtn)}</button><button type="button" class="pl-reset" id="pl-reset">${esc(T.pulseReset)}</button></div>
+        <p class="pl-out" id="pl-out">${esc(T.pulseCount(0))}</p><p class="hr-out" id="hr-out"></p>`;
+      const btn = el.querySelector<HTMLButtonElement>('#pl-btn')!;
+      btn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const now = performance.now();
+        if (taps.length && now - taps[taps.length - 1] > 2500) taps = [];
+        taps.push(now);
+        btn.classList.remove('beat'); void btn.offsetWidth; btn.classList.add('beat');
+        const bpm = tapBpm();
+        const out = document.getElementById('pl-out')!;
+        if (bpm) { out.innerHTML = T.pulseResult(bpm); view.set({ hr: bpm }); } else out.textContent = T.pulseCount(taps.length);
+      });
+      el.querySelector('#pl-reset')!.addEventListener('click', () => {
+        taps = [];
+        document.getElementById('pl-out')!.textContent = T.pulseCount(0);
+        view.set({ hr: sc.hr ?? 75 });
+      });
+    }
     el.hidden = false;
-    requestAnimationFrame(() => view.setPanelInset(innerWidth < 900 && !el.hidden ? el.getBoundingClientRect().height + 8 : 0));
+    setPanelInset(el);
+  }
+  if (chartHr !== b.hr) {
+    chartHr = b.hr;
+    const wrap = el.querySelector('.chart-wrap');
+    if (wrap) wrap.innerHTML = chartSvg();
+    const r = el.querySelector<HTMLInputElement>('#hr-range');
+    if (r && document.activeElement !== r) r.value = String(b.hr);
+    const v = document.getElementById('hr-val');
+    if (v) v.textContent = T.hrLabel(b.hr);
+    const o = document.getElementById('hr-out');
+    if (o) o.innerHTML = hrOutHtml();
   }
   const x = CL + ((CW - CL - CR) * view.beatT()) / b.T;
   const now = document.getElementById('c-now');
@@ -452,6 +518,7 @@ const doc = new DocPlayer(
   $('app'),
 );
 doc.prefetch();
+docActive = () => doc.active;
 
 /** 다큐 모드 전체 길이 (음성 파일이 없으면 추정) — 첫 화면에 'N분' */
 async function docMinutes(from = 0): Promise<number> {

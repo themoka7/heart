@@ -551,3 +551,22 @@ a.series-item:hover, a.series-item:focus-visible { opacity: 1; }
 @media (max-width: 899px) { .panel { right: 16px; } }
 /* 다큐 모드: 위쪽 장면 제목 · 안내 상자 아래로 */
 @media (max-width: 899px) { #app.doc-mode .panel { top: calc(env(safe-area-inset-top, 0px) + 182px); } }
+/* ---- 심박수 막대 · 맥박 재기 (조작하는 패널) ---- */
+.panel.live { pointer-events: auto; }
+.hr-ctl { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.hr-ctl input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; touch-action: none; }
+.hr-val { font-size: 13px; font-weight: 800; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 78px; text-align: right; }
+.hr-pre { display: flex; gap: 6px; margin-top: 4px; }
+.hr-pre button { flex: 1; min-height: 32px; border-radius: 9px; border: 1px solid var(--border); background: rgba(255,255,255,.06); color: #e6ecf2; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.hr-pre button:active { background: rgba(255,123,128,.25); }
+.hr-out { margin: 6px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.hr-out b { color: #fff; font-variant-numeric: tabular-nums; }
+.pl-how { margin: 0 0 8px; font-size: 12.5px; line-height: 1.45; color: #e6ecf2; }
+.pl-row { display: flex; gap: 8px; align-items: stretch; }
+.pl-btn { flex: 1; min-height: 52px; border-radius: 14px; border: 0; background: var(--accent); color: #2a0508; font: inherit; font-size: 17px; font-weight: 900; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.pl-btn.beat { animation: pl-beat .28s ease-out; }
+@keyframes pl-beat { 0% { transform: scale(.94); } 100% { transform: scale(1); } }
+.pl-reset { min-width: 64px; border-radius: 14px; border: 1px solid var(--border); background: rgba(255,255,255,.06); color: #e6ecf2; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.pl-out { margin: 8px 0 0; font-size: 12.5px; color: #e6ecf2; line-height: 1.45; }
+.pl-out b { color: var(--accent); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .pl-btn.beat { animation: none; } }

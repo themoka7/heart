@@ -1015,6 +1015,9 @@ export class HeartView {
     this.label('aor', T.lAorta, inner ? V(1.2, 8.6, -1.6) : null, 'lbl-tag');
     this.label('mit', T.lMitral, vOn ? I(VALVES.mit.c.clone().add(V(1.8, 0.2, 0.6))) : null, 'lbl-tag lbl-small');
     this.label('tri', T.lTricuspid, vOn ? I(VALVES.tri.c.clone().add(V(-1.6, -0.4, 0.8))) : null, 'lbl-tag lbl-small');
+    this.label('aorV', T.lAorticV, vOn ? I(VALVES.aor.c.clone().add(V(1.2, 0.9, 0.4))) : null, 'lbl-tag lbl-small');
+    this.label('pulV', T.lPulmV, vOn ? I(VALVES.pul.c.clone().add(V(-1.4, 1.0, 0.6))) : null, 'lbl-tag lbl-small');
+    this.label('av', T.lAV, inner && this.sigPulse.visible && this.beatT() > 0.07 ? I(AV.clone().add(V(-1.6, -0.8, 0.6))) : null, 'lbl-tag lbl-small');
     this.label('sa', T.lSA, inner && this.sigPulse.visible ? I(SA.clone().add(V(-1.2, 0.9, 0))) : null, 'lbl-tag on lbl-small');
     this.label('lungR', T.lLung, mid ? LUNG_R.clone().add(V(-3, 9, 0)) : null, 'lbl-tag');
     this.label('lungL', T.lLung, mid ? LUNG_L.clone().add(V(3, 9, 0)) : null, 'lbl-tag');
@@ -1106,17 +1109,20 @@ export class HeartView {
       this.ch[k].wallMat.opacity = 0.3 * sstep(0.3, 1, xk);
     }
     // 카메라 거리에 따라: 가까우면 심장, 멀어지면 몸 · 폐 · 혈관
-    const dist = this.camera.position.distanceTo(this.controls.target);
+    // 흐리게/진하게는 '심장에서 카메라까지 거리'로 (발끝을 가까이 볼 때도 몸 · 혈관은 보이게)
+    const dist = this.camera.position.length();
     const bodyA = sstep(45, 160, dist);
     const lungA = sstep(42, 80, dist) * (1 - 0.6 * sstep(200, 400, dist));
     this.glassMats.forEach((m) => (m.uniforms.uA.value = bodyA * 0.5));
     this.lungMats.forEach((m) => (m.uniforms.uA.value = lungA * 0.5));
     const netA = sstep(45, 80, dist) * 0.6;
-    this.capNets.forEach((l) => {
-      (l.material as THREE.LineBasicMaterial).opacity = netA;
-      l.visible = netA > 0.01;
+    this.capNets.forEach((l, i) => {
+      // 0 · 1 = 폐(심장 가까이에서는 숨김), 2 · 3 = 발끝(늘 보임)
+      const a = i < 2 ? netA : 0.75;
+      (l.material as THREE.LineBasicMaterial).opacity = a;
+      l.visible = a > 0.01;
     });
-    const nearA = Math.max(0.4 * sstep(0.25, 0.85, xk), sstep(60, 130, dist));
+    const nearA = Math.max(0.2 * sstep(0.25, 0.85, xk), sstep(60, 130, dist));
     this.nearVesselMats.forEach((m) => {
       m.uniforms.uA.value = nearA;
       m.depthWrite = nearA > 0.97;
@@ -1143,9 +1149,9 @@ export class HeartView {
     });
     // 피 한 방울은 멀리서도 보이게 크기를 거리에 맞춘다
     if (this.drop.visible) {
-      const sz = Math.max(3.2, dist * 0.045);
-      this.drop.scale.setScalar(sz);
-      this.dropCore.scale.setScalar(Math.max(1, dist * 0.006));
+      const dd = this.camera.position.distanceTo(this.drop.position);
+      this.drop.scale.setScalar(Math.max(2.4, dd * 0.05));
+      this.dropCore.scale.setScalar(Math.max(0.8, dd * 0.007));
     }
     this.parts.visible = dist < 140 && xk > 0.4;
     this.sigPulse.visible = this.sigPulse.visible && xk > 0.4;
