@@ -259,6 +259,7 @@ function go(n: number, opts: { instant?: boolean; chapter?: boolean } = {}) {
   let start: number;
   if (opts.instant) {
     view.set(a);
+    view.snap();
     view.flyTo(view.pose(sc.cam), true);
     start = 50;
   } else if (stageChanged) {
@@ -616,6 +617,7 @@ if (start >= 0) go(start, { instant: true, chapter: false });
 else {
   // 첫 화면 뒤: 뛰고 있는 심장 — 첫 프레임부터 움직이게 (docs/directing.md)
   view.set({ ...stateOf(STEPS[0].scene, false), t: 1 });
+  view.snap();
   view.flyTo(view.pose(STEPS[0].scene.cam), true);
   renderToc();
   hud();

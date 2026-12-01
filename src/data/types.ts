@@ -28,6 +28,8 @@ export interface Scene {
   loop?: boolean;
   /** 끝난 뒤에도 실제 빠르기로 계속 뛴다 */
   keep?: boolean;
+  /** 0 = 사실적인 겉모양, 1 = 속 보기(반투명한 겉 + 안쪽 방 · 문 · 피 흐름). 없으면 1 */
+  xray?: number;
   cam: CamPreset;
   /** 장면 도중 카메라가 옮겨 갈 구도들 — at · dur 은 장면 진행(0 → 1) 비율이라 일반 모드와 다큐 모드에서 같은 순간에 움직인다 */
   moves?: { to: CamPreset; at: number; dur: number }[];

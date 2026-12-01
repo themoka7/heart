@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -49,6 +50,8 @@ export interface ViewState {
   hr: number;
   /** 1 이면 장면이 끝난 뒤에도 계속 뛴다 */
   keep: number;
+  /** 0 = 사실적인 겉모양(모델), 1 = 겉이 반투명해지고 안쪽 방 · 문 · 피 흐름이 보인다 */
+  xray: number;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -155,6 +158,10 @@ export class HeartView {
   private time = 0;
 
   private heartG = new THREE.Group();
+  /** 속(방 · 문 · 전기 신호 · 피 알갱이) — 모델 겉모양 안에 들어가게 줄여 둔다 (모델이 앞뒤로 얇다) */
+  private innerG = new THREE.Group();
+  /** 심장에 붙은 큰 혈관 (모델에 자기 혈관 밑동이 있어, 겉모양만 볼 때는 흐리게) */
+  private nearVesselMats: THREE.ShaderMaterial[] = [];
   private bodyG = new THREE.Group();
   private ch: Record<'lv' | 'rv' | 'la' | 'ra', { blood: THREE.Mesh; wall: THREE.Mesh; wallMat: THREE.MeshStandardMaterial }> = {} as never;
   private leaflets: Record<keyof typeof VALVES, THREE.Group[]> = { tri: [], pul: [], mit: [], aor: [] };
@@ -177,12 +184,21 @@ export class HeartView {
   private partOff: Float32Array = new Float32Array(0);
   private paths: { right: THREE.CatmullRomCurve3; left: THREE.CatmullRomCurve3 };
 
+  /** 사실적인 심장 겉모양 — "Realistic Human Heart" (neshallads, Sketchfab, CC BY 4.0) */
+  private model = new THREE.Group();
+  private modelMats: THREE.MeshStandardMaterial[] = [];
+  private modelU = { uBase: { value: new THREE.Vector3() }, uAxis: { value: new THREE.Vector3(0, -1, 0) }, uLen: { value: 1 }, uSR: { value: 1 }, uSL: { value: 1 }, uFA: { value: 1 }, uAC: { value: new THREE.Vector3() } };
+  private modelReady = false;
+  /** 지금 보이는 '속 보기' 정도 (장면 값 xray 로 부드럽게 따라간다) */
+  private xrayK = 1;
+  private interior: THREE.Object3D[] = [];
+
   private beat: Beat = simulate(HR_REST);
   /** 지난 프레임의 박동 시각 (피 알갱이를 그만큼 옮긴다) */
   private lastBeatT = 0;
   private extra = 0;
 
-  private st: ViewState = { stage: 'body', t: 0, rate: 1 / 10, p0: 0, p1: 0, d0: 0, d1: 0, flow: 0, fin: 0, hr: HR_REST, keep: 0 };
+  private st: ViewState = { stage: 'body', t: 0, rate: 1 / 10, p0: 0, p1: 0, d0: 0, d1: 0, flow: 0, fin: 0, hr: HR_REST, keep: 0, xray: 1 };
   private tweens: Record<string, gsap.core.Tween | null> = {};
   private camTween: { t0: number; dur: number; from: Pose; to: Pose } | null = null;
   private insets = { left: 0, bottom: 0 };
@@ -242,6 +258,7 @@ export class HeartView {
     };
 
     this.buildHeart();
+    this.loadModel();
     this.buildBody();
     this.buildParticles();
     this.buildDrop();
@@ -379,7 +396,10 @@ export class HeartView {
       const d = k === 'la' ? LA : RA;
       for (const m of [this.ch[k].blood, this.ch[k].wall]) m.position.copy(d.c);
     }
-    for (const k of ['lv', 'rv', 'la', 'ra'] as const) this.heartG.add(this.ch[k].blood, this.ch[k].wall);
+    for (const k of ['lv', 'rv', 'la', 'ra'] as const) {
+      this.innerG.add(this.ch[k].blood, this.ch[k].wall);
+      this.interior.push(this.ch[k].blood, this.ch[k].wall);
+    }
 
     // 판막: 고리 + 날개 (열림 = 피가 나가는 쪽으로 젖혀짐)
     const ringMat = new THREE.MeshStandardMaterial({ color: '#f3e6da', roughness: 0.5, emissive: '#f3e6da', emissiveIntensity: 0.15 });
@@ -406,7 +426,8 @@ export class HeartView {
         g.add(hinge);
         this.leaflets[k].push(hinge);
       }
-      this.heartG.add(g);
+      this.innerG.add(g);
+      this.interior.push(g);
     }
 
     // 큰 혈관 (심장 근처)
@@ -414,6 +435,7 @@ export class HeartView {
     const nearV = this.vesselMat(BLUE, 30, -1);
     const pa = this.vesselMat(BLUE, 20, 1);
     const pv = this.vesselMat(RED, 20, -1);
+    this.nearVesselMats.push(nearA, nearV, pa, pv);
     this.heartG.add(this.tube(ARTERIES[0].slice(0, 5), 1.15, nearA));
     this.heartG.add(this.tube(VEINS[2].slice(2), 1.05, nearV));
     this.heartG.add(this.tube(VEINS[3].slice(3), 0.95, nearV));
@@ -428,7 +450,83 @@ export class HeartView {
     this.sigPulse = this.glow(SPARK, 2.2);
     const sp = new THREE.CatmullRomCurve3([SA, V(-1.8, 2.4, 0.6), AV, V(0.6, -1.4, 0.6), APEX]);
     this.sigPath = new THREE.Mesh(new THREE.TubeGeometry(sp, 60, 0.07, 6), new THREE.MeshBasicMaterial({ color: SPARK, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.heartG.add(this.saGlow, this.avGlow, this.sigPulse, this.sigPath);
+    this.innerG.add(this.saGlow, this.avGlow, this.sigPulse, this.sigPath);
+    // 속을 모델 안으로: 판막 높이 근처를 가운데로 두고 좌우 · 앞뒤를 줄인다
+    const piv = V(0, 0.8, -0.3);
+    this.innerG.scale.set(0.76, 0.92, 0.72);
+    this.innerG.position.copy(piv).sub(piv.clone().multiply(this.innerG.scale));
+    this.heartG.add(this.innerG);
+    this.innerG.updateMatrixWorld(true);
+    this.interior.push(this.saGlow, this.avGlow, this.sigPath);
+  }
+
+  /** 모델 회전 (모델 좌표 → 심장 좌표). 앞(+z)에서 보면 심첨이 화면 오른쪽 아래(몸의 왼쪽) */
+  static MODEL_ROT = new THREE.Euler(0, 0, 0.35, 'YXZ');
+  /** 모델 높이 (cm) — 어른 심장 약 12 cm */
+  static MODEL_H = 12.5;
+  static MODEL_POS = new THREE.Vector3(0, 0, 0);
+
+  private loadModel() {
+    this.model.visible = false;
+    this.heartG.add(this.model);
+    new GLTFLoader()
+      .loadAsync('/models/heart.glb')
+      .then((g) => {
+        const root = g.scene;
+        // 크기 · 가운데 맞추기
+        const box = new THREE.Box3().setFromObject(root);
+        const size = box.getSize(new THREE.Vector3());
+        const c = box.getCenter(new THREE.Vector3());
+        const k = HeartView.MODEL_H / Math.max(size.x, size.y, size.z);
+        const inner = new THREE.Group();
+        root.position.sub(c);
+        inner.add(root);
+        inner.scale.setScalar(k);
+        inner.rotation.copy(HeartView.MODEL_ROT);
+        inner.position.copy(HeartView.MODEL_POS);
+        this.model.add(inner);
+        this.model.updateMatrixWorld(true);
+        root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const m = (mesh.material as THREE.MeshStandardMaterial).clone();
+          m.transparent = true;
+          m.envMapIntensity = 0.6;
+          m.emissive = new THREE.Color('#ffb070');
+          m.emissiveIntensity = 0;
+          // 박동: 심실 쪽(바닥 아래)은 심실 부피대로, 심방 쪽(바닥 위)은 심방 부피대로 오므린다 — 모델 좌표에서 계산
+          const inv = new THREE.Matrix4().copy(mesh.matrixWorld).invert();
+          const toL = (v: THREE.Vector3) => v.clone().applyMatrix4(inv);
+          const base = LV.base.clone().lerp(RV.base, 0.4);
+          const bL = toL(base);
+          const aL = toL(base.clone().add(AXIS)).sub(bL);
+          const lenL = aL.length();
+          this.modelU.uBase.value.copy(bL);
+          this.modelU.uAxis.value.copy(aL).normalize();
+          this.modelU.uLen.value = LV.len * 1.1 * lenL;
+          this.modelU.uAC.value.copy(toL(LA.c.clone().lerp(RA.c, 0.5)));
+          m.onBeforeCompile = (sh) => {
+            Object.assign(sh.uniforms, this.modelU);
+            sh.vertexShader = sh.vertexShader
+              .replace('#include <common>', `#include <common>
+                uniform vec3 uBase; uniform vec3 uAxis; uniform float uLen; uniform float uSR; uniform float uSL; uniform float uFA; uniform vec3 uAC;`)
+              .replace('#include <begin_vertex>', `#include <begin_vertex>
+                { vec3 d = transformed - uBase; float a = dot(d, uAxis); vec3 r = d - uAxis * a;
+                  float wv = smoothstep(-0.08 * uLen, 0.25 * uLen, a);
+                  vec3 pv = uBase + uAxis * (a * mix(1.0, uSL, wv)) + r * mix(1.0, uSR, wv);
+                  float wa = 1.0 - smoothstep(-0.2 * uLen, 0.02 * uLen, a);
+                  pv += (pv - uAC) * (uFA - 1.0) * wa;
+                  transformed = pv; }`);
+          };
+          mesh.material = m;
+          mesh.renderOrder = 6;
+          this.modelMats.push(m);
+        });
+        this.modelReady = true;
+        this.xrayK = this.st.xray;
+        this.needSync = true;
+      })
+      .catch((e) => console.warn('[heart] 모델을 불러오지 못함', e));
   }
 
   // =====================================================================
@@ -527,7 +625,7 @@ export class HeartView {
     this.parts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.42, map: this.dotTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
     this.parts.frustumCulled = false;
     this.parts.renderOrder = 5;
-    this.heartG.add(this.parts);
+    this.innerG.add(this.parts);
   }
 
   private buildDrop() {
@@ -612,10 +710,16 @@ export class HeartView {
     };
     atr('la', LA, s.vLA);
     atr('ra', RA, s.vLA);
+    // 겉모양(모델): 심실 두 개 + 근육 부피가 그대로라 겉은 속보다 덜 줄어든다
+    const kOut = (2 * s.vLV + LV.muscle + RV.muscle) / (2 * LV.vRef + LV.muscle + RV.muscle);
+    this.modelU.uSR.value = Math.pow(kOut, 0.4);
+    this.modelU.uSL.value = Math.pow(kOut, 0.2);
+    this.modelU.uFA.value = Math.cbrt(Math.max(0.3, s.vLA / LA.vRef)) * 0.35 + 0.65;
     // 짜는 동안 근육이 빛난다 (전기 신호를 받은 곳)
     const lvA = lvActivation(tb, b.T, b.pr), laA = laActivation(tb, b.T);
     this.ch.lv.wallMat.emissiveIntensity = this.ch.rv.wallMat.emissiveIntensity = 0.55 * lvA;
     this.ch.la.wallMat.emissiveIntensity = this.ch.ra.wallMat.emissiveIntensity = 0.55 * laA;
+    this.modelMats.forEach((m) => (m.emissiveIntensity = 0.18 * Math.max(lvA, laA * 0.6)));
     // 판막: 열림 각도 (열리고 닫히는 순간을 아주 짧게 부드럽게)
     const near = (q: Float32Array) => {
       const u = (tb / b.T) * b.n;
@@ -654,13 +758,16 @@ export class HeartView {
     const tp = mod(p, TRIP.back);
     const seg = this.trip.find((s) => tp >= s.t0 && tp < s.t1) ?? this.trip[this.trip.length - 1];
     const k = clamp01((tp - seg.t0) / (seg.t1 - seg.t0));
+    const si = this.trip.indexOf(seg);
     const pos = seg.c.getPointAt(k);
+    // 심장 안을 지나는 구간은 속(innerG)과 같은 크기로
+    if (si === 0 || si === 4) pos.applyMatrix4(this.innerG.matrix);
     let red = 0;
     if (tp < TRIP.lungCap0) red = 0;
     else if (tp < TRIP.lungCap1) red = (tp - TRIP.lungCap0) / (TRIP.lungCap1 - TRIP.lungCap0);
     else if (tp < TRIP.legCap0) red = 1;
     else if (tp < TRIP.legCap1) red = 1 - (tp - TRIP.legCap0) / (TRIP.legCap1 - TRIP.legCap0);
-    return { pos, red, seg: this.trip.indexOf(seg) };
+    return { pos, red, seg: si };
   }
   private syncDrop() {
     const on = this.st.flow > 0.5;
@@ -672,6 +779,11 @@ export class HeartView {
     const c = BLUE.clone().lerp(RED, d.red);
     (this.drop.material as THREE.SpriteMaterial).color.copy(c).multiplyScalar(1.6);
     (this.dropCore.material as THREE.MeshBasicMaterial).color.copy(c).lerp(new THREE.Color('#ffffff'), 0.35);
+  }
+
+  /** 장면으로 건너뛸 때: 속 보기 정도를 장면 값으로 바로 (서서히 바뀌는 것은 장면이 이어질 때만) */
+  snap() {
+    this.xrayK = this.modelReady ? this.st.xray : 1;
   }
 
   /** 박동 단계 (HUD · 그림 패널) */
@@ -705,7 +817,7 @@ export class HeartView {
     const f = portrait ? 1.55 : 1;
     switch (preset) {
       case 'heartFront':
-        return { pos: V(5, 4, 30).multiplyScalar(f), look: V(0.2, 0, 0) };
+        return { pos: V(5, 4, 30).multiplyScalar(portrait ? 1.22 : 1), look: V(0.2, 0, 0) };
       case 'heartSide':
         return { pos: V(22, 6, 18).multiplyScalar(f), look: V(0.4, 0, -0.5) };
       case 'valves':
@@ -847,18 +959,21 @@ export class HeartView {
     const mid = this.st.fin < 0.5 && dist >= 45 && dist < 160;
     const far = this.st.fin < 0.5 && dist >= 160;
     const tip = (d: typeof LV, k: number) => d.base.clone().addScaledVector(AXIS, d.len * k);
-    this.label('ra', T.lRA, heart ? RA.c.clone().add(V(-2.6, 0.6, 1)) : null, 'lbl-tag');
-    this.label('la', T.lLA, heart ? LA.c.clone().add(V(2.4, 0.8, 0)) : null, 'lbl-tag');
-    this.label('rv', T.lRV, heart ? tip(RV, 0.55).add(V(-2.6, -0.4, 1.4)) : null, 'lbl-tag');
-    this.label('lv', T.lLV, heart ? tip(LV, 0.6).add(V(2.8, 0, 0)) : null, 'lbl-tag');
-    const vOn = heart && dist < 32;
-    this.label('aor', T.lAorta, heart ? V(1.2, 8.6, -1.6) : null, 'lbl-tag');
-    this.label('mit', T.lMitral, vOn ? VALVES.mit.c.clone().add(V(1.8, 0.2, 0.6)) : null, 'lbl-tag lbl-small');
-    this.label('tri', T.lTricuspid, vOn ? VALVES.tri.c.clone().add(V(-1.6, -0.4, 0.8)) : null, 'lbl-tag lbl-small');
-    this.label('sa', T.lSA, heart && this.sigPulse.visible ? SA.clone().add(V(-1.2, 0.9, 0)) : null, 'lbl-tag on lbl-small');
+    const I = (v: THREE.Vector3) => v.applyMatrix4(this.innerG.matrix);
+    // 방 이름은 속을 볼 때만, 겉모양만 볼 때는 '심장'과 큰 혈관만
+    const inner = heart && this.xrayK > 0.5;
+    this.label('ra', T.lRA, inner ? I(RA.c.clone().add(V(-2.6, 0.6, 1))) : null, 'lbl-tag');
+    this.label('la', T.lLA, inner ? I(LA.c.clone().add(V(2.4, 0.8, 0))) : null, 'lbl-tag');
+    this.label('rv', T.lRV, inner ? I(tip(RV, 0.55).add(V(-2.6, -0.4, 1.4))) : null, 'lbl-tag');
+    this.label('lv', T.lLV, inner ? I(tip(LV, 0.6).add(V(2.8, 0, 0))) : null, 'lbl-tag');
+    const vOn = inner && dist < 32;
+    this.label('aor', T.lAorta, inner ? V(1.2, 8.6, -1.6) : null, 'lbl-tag');
+    this.label('mit', T.lMitral, vOn ? I(VALVES.mit.c.clone().add(V(1.8, 0.2, 0.6))) : null, 'lbl-tag lbl-small');
+    this.label('tri', T.lTricuspid, vOn ? I(VALVES.tri.c.clone().add(V(-1.6, -0.4, 0.8))) : null, 'lbl-tag lbl-small');
+    this.label('sa', T.lSA, inner && this.sigPulse.visible ? I(SA.clone().add(V(-1.2, 0.9, 0))) : null, 'lbl-tag on lbl-small');
     this.label('lungR', T.lLung, mid ? LUNG_R.clone().add(V(-3, 9, 0)) : null, 'lbl-tag');
     this.label('lungL', T.lLung, mid ? LUNG_L.clone().add(V(3, 9, 0)) : null, 'lbl-tag');
-    this.label('heart', T.lHeart, (mid || far) ? V(4, 2, 2) : null, 'lbl-tag on');
+    this.label('heart', T.lHeart, mid || far || (heart && this.xrayK < 0.5) ? V(heart ? 5.5 : 4, heart ? 4.5 : 2, 2) : null, 'lbl-tag on');
     this.label('artery', T.lArtery, far ? V(10, -75, 0) : null, 'lbl-tag');
     this.label('vein', T.lVein, far ? V(-13, -75, 0) : null, 'lbl-tag');
     if (this.st.flow > 0.5) {
@@ -929,6 +1044,22 @@ export class HeartView {
       this.camTween = null;
     }
 
+    // 속 보기: 장면 값으로 부드럽게 (겉 → 반투명 → 안쪽 방 · 문 · 피 흐름)
+    const want = this.modelReady ? this.st.xray : 1;
+    this.xrayK += (want - this.xrayK) * (this.still ? 1 : Math.min(1, dt * 2.2));
+    const xk = this.xrayK;
+    this.model.visible = this.modelReady;
+    this.modelMats.forEach((m) => {
+      m.opacity = 1 - 0.8 * sstep(0, 1, xk);
+      m.depthWrite = xk < 0.05;
+    });
+    const inside = xk > 0.02;
+    this.interior.forEach((o) => (o.visible = inside));
+    for (const k of ['lv', 'rv', 'la', 'ra'] as const) {
+      (this.ch[k].blood.material as THREE.MeshStandardMaterial).transparent = xk < 0.98;
+      (this.ch[k].blood.material as THREE.MeshStandardMaterial).opacity = sstep(0.1, 0.8, xk);
+      this.ch[k].wallMat.opacity = 0.3 * sstep(0.3, 1, xk);
+    }
     // 카메라 거리에 따라: 가까우면 심장, 멀어지면 몸 · 폐 · 혈관
     const dist = this.camera.position.distanceTo(this.controls.target);
     const bodyA = sstep(45, 160, dist);
@@ -939,6 +1070,11 @@ export class HeartView {
     this.capNets.forEach((l) => {
       (l.material as THREE.LineBasicMaterial).opacity = netA;
       l.visible = netA > 0.01;
+    });
+    const nearA = Math.max(0.4 * sstep(0.25, 0.85, xk), sstep(60, 130, dist));
+    this.nearVesselMats.forEach((m) => {
+      m.uniforms.uA.value = nearA;
+      m.depthWrite = nearA > 0.97;
     });
     const vesA = 0.1 + 0.9 * sstep(40, 110, dist);
     this.bodyVesselMats.forEach((m) => {
@@ -958,7 +1094,8 @@ export class HeartView {
       this.drop.scale.setScalar(sz);
       this.dropCore.scale.setScalar(Math.max(1, dist * 0.006));
     }
-    this.parts.visible = dist < 140;
+    this.parts.visible = dist < 140 && xk > 0.4;
+    this.sigPulse.visible = this.sigPulse.visible && xk > 0.4;
     this.bloom.strength = this.st.fin > 0.5 ? 0.55 : 0.35;
     this.camera.updateMatrixWorld();
     this.drawLabels();

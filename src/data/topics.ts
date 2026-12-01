@@ -54,7 +54,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Heart'), enwiki('Stroke volume')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, cam: 'heartFront',
+        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 0, cam: 'heartFront',
         title: '주먹만 한 펌프',
         body: `가슴 한가운데에서 심장이 뛰고 있습니다. 크기는 자기 주먹만 하고, 무게는 약 ${NUM.HEART_G} g입니다. 지금은 1분에 ${NUM.HR}번, 실제 빠르기로 뜁니다. 한 번 뛸 때마다 피를 약 ${NUM.SV} mL씩 밀어냅니다.`,
         why: '몸의 세포는 피가 실어 오는 산소와 영양분이 있어야 살 수 있습니다. 그래서 피는 잠시도 멈추지 않고 돌아야 합니다. 심장은 그 피를 밀어 보내는 펌프입니다.',
@@ -93,7 +93,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Circulatory system'), enwiki('Pulmonary circulation')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: TRIP.back, rate: 1 / 40, flow: true, cam: 'lungs',
+        stage: 'body', p0: 0, p1: TRIP.back, rate: 1 / 40, flow: true, xray: 0, cam: 'lungs',
         moves: [{ to: 'body', at: TRIP.ao / TRIP.back, dur: 0.07 }, { to: 'leg', at: 0.28, dur: 0.06 }, { to: 'body', at: 0.42, dur: 0.07 }],
         title: '피 한 방울이 몸을 한 바퀴',
         body: `빛나는 점이 피 한 방울입니다. 오른쪽 심장에서 출발해 폐에 다녀오면, 파란색이 빨간색으로 바뀝니다. 산소를 받은 것입니다. 이어 왼쪽 심장이 온몸으로 밀어 보내고, 발끝에서 산소를 내려놓으면 다시 파래져 돌아옵니다. 한 바퀴에 약 1분이 걸립니다.`,
@@ -113,7 +113,7 @@ export const TOPICS: Topic[] = [
     sources: [],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 26, rate: 1 / 26, cam: 'finale', finale: true,
+        stage: 'body', p0: 0, p1: 26, rate: 1 / 26, xray: 0, cam: 'finale', finale: true,
         hud: { big: `약 ${NUM.BEATS_LIFE_EOK}억 번`, name: '평생 뛰는 횟수 (80년, 쉴 때 빠르기로 어림)', env: '심장 · 폐 · 온몸의 혈관' },
         title: `평생 약 ${NUM.BEATS_LIFE_EOK}억 번`,
         body: [...FINALE_LINES, ...FINALE_CLOSE].join(' '),

@@ -43,3 +43,11 @@ npm run icons      # 아이콘 · 공유 이미지 (Playwright 필요)
 - **피 한 방울의 한 바퀴 약 1분**: 교과서 어림값. 길(머리 · 다리)마다 다르다. 화면은 발끝까지 가는 긴 길.
 - **그림**: 심장 · 몸의 모양과 비율은 개략. 파랑은 산소가 적은 피를 구분하려고 칠한 색(실제로는 검붉음). 피날레의 빛 띠는 연출.
 - 건강 상태를 진단하는 데 쓰지 않는다.
+
+## 3D 모델 (쓰는 것)
+
+| 파일 | 모델 | 작가 | 라이선스 | 손본 것 |
+|---|---|---|---|---|
+| `public/models/heart.glb` | [Realistic Human Heart](https://sketchfab.com/3d-models/realistic-human-heart-3f8072336ce94d18b3d0d055a1ece089) | neshallads | CC BY 4.0 | 텍스처 줄임(색 1024 px · 나머지 512 px), 양자화 — `node scripts/prepare-heart.mjs` (원본 `assets-src/realistic_human_heart.glb`). 화면에서 계산한 부피에 맞춰 심실 · 심방 부분을 오므리는 변형(정점 셰이더) |
+
+겉모양 하나뿐인 모델이라 속(방 넷 · 판막 넷 · 전기 신호 · 피 알갱이)은 코드로 만들어 그 안에 넣었다(`xray` 값으로 겉을 반투명하게).
