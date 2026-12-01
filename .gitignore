@@ -1,0 +1,11 @@
+node_modules
+dist
+.env
+.env.local
+.narration-*.mjs
+.seo-*.mjs
+.cache
+.stash
+.artifact
+assets-src/boolean_logic_chip.glb
+assets-src/videocard.glb

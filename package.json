@@ -1,0 +1,29 @@
+{
+  "name": "heart",
+  "version": "0.1.0",
+  "private": true,
+  "description": "심장이 뛰는 1초 — 주먹만 한 펌프가 하루 약 10만 번 — 심장 박동 1초를 슬로모션으로, 피 한 방울이 온몸을 한 바퀴 도는 약 1분을 직접 계산한 3D로 · 음성 해설",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/gen-seo.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "icons": "node scripts/gen-icons.mjs",
+    "narration": "node scripts/gen-narration.mjs",
+    "artifact": "node scripts/pack-artifact.mjs .artifact"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/extensions": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@types/three": "^0.187.0",
+    "sharp": "^0.35.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.6"
+  }
+}

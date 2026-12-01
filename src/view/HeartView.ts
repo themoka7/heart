@@ -1,0 +1,971 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import gsap from 'gsap';
+import { HR_REST, TRIP, laActivation, lvActivation, sampleAt, simulate, type Beat } from '../sim/heart';
+import { T } from '../i18n';
+
+/**
+ * 심장 3D (three.js + GSAP). ai-neural 계열 — 화면은 계산한 값으로 그린다.
+ * 한 공간(1 단위 = 1 cm, 심장 가운데가 원점)에 심장 · 폐 · 온몸의 혈관이 함께 있다 —
+ * 심장에서 물러나면 그대로 폐와 온몸이 보인다(무대를 바꾸지 않는다).
+ *
+ * 상태: 축 p = 피 한 방울이 우심방을 떠난 뒤 지난 시간(초). p = p0 + (p1 − p0)·t.
+ *  - 박동 시각 = p mod 박동 길이 → sim/heart.ts 의 계산값(부피 · 압력 · 판막)으로 방의 크기 · 문 · 피 알갱이 빠르기를 정한다.
+ *  - flow = 1 이면 피 한 방울(빛나는 점)이 TRIP 의 시각표대로 몸을 한 바퀴 돈다.
+ *  - keep = 1 이면 장면이 끝난 뒤에도 실제 빠르기로 계속 뛴다.
+ *  - fin = 1 이면 피날레: 카메라가 진행 t 를 따라 물러나며 돌고, 온몸의 혈관에 맥박이 번진다.
+ * 모양과 크기 비율은 개략(공부용 그림)이다. 색: 산소가 많은 피 = 빨강, 적은 피 = 파랑(구분하려고 칠한 색).
+ */
+
+export interface Pose {
+  pos: THREE.Vector3;
+  look: THREE.Vector3;
+}
+export type Stage = 'body';
+export type CamPreset = 'heartFront' | 'heartSide' | 'valves' | 'signal' | 'lungs' | 'chest' | 'body' | 'leg' | 'finale' | 'wide';
+
+export interface ViewState {
+  stage: Stage;
+  /** 장면 진행 0 → 1 */
+  t: number;
+  /** 화면 빠르기 (진행 / 초) */
+  rate: number;
+  /** 축: 피 한 방울이 출발한 뒤 지난 시간 (초) — 장면 시작 → 끝 */
+  p0: number;
+  p1: number;
+  /** (다른 작품과 같은 틀을 쓰려고 둔 칸 — 쓰지 않음) */
+  d0: number;
+  d1: number;
+  /** 1 이면 피 한 방울을 보인다 */
+  flow: number;
+  /** 1 이면 피날레 */
+  fin: number;
+  /** 1분에 뛰는 횟수 */
+  hr: number;
+  /** 1 이면 장면이 끝난 뒤에도 계속 뛴다 */
+  keep: number;
+}
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const sstep = (a: number, b: number, x: number) => {
+  const k = clamp01((x - a) / (b - a));
+  return k * k * (3 - 2 * k);
+};
+const mod = (a: number, b: number) => ((a % b) + b) % b;
+
+// ---- 색 ----
+const RED = new THREE.Color('#e3343c');
+const BLUE = new THREE.Color('#3f63e0');
+const MUSCLE = new THREE.Color('#c9575a');
+const SPARK = new THREE.Color('#ffd76a');
+
+// ---- 심장 (cm, 앞에서 볼 때 화면 오른쪽 = 몸의 왼쪽 = +x, 몸의 앞 = +z) ----
+/** 심실의 긴 축: 위쪽 바닥(판막 쪽)에서 아래 끝(심첨)으로 — 몸의 왼쪽 아래로 기울어 있다 */
+const AXIS = V(0.55, -0.83, 0.1).normalize();
+const LV = { base: V(0.6, 1.0, -0.9), len: 6.6, r: 2.35, rz: 2.35, vRef: 122, muscle: 150 };
+const RV = { base: V(-1.3, 0.8, 1.3), len: 5.6, r: 2.1, rz: 1.35, vRef: 122, muscle: 60 };
+const LA = { c: V(1.3, 3.1, -2.5), r: V(2.2, 1.7, 1.7), vRef: 65 };
+const RA = { c: V(-2.9, 2.2, 0.4), r: V(2.0, 2.3, 1.9), vRef: 65 };
+/** 판막: 자리 · 피가 나가는 방향 */
+const VALVES = {
+  tri: { c: V(-1.75, 0.75, 1.05), dir: V(0.45, -1, 0.15) },
+  pul: { c: V(-0.35, 2.5, 1.75), dir: V(0.05, 1, -0.1) },
+  mit: { c: V(1.15, 1.35, -1.45), dir: V(0.25, -1, 0.35) },
+  aor: { c: V(0.1, 1.9, -0.25), dir: V(-0.1, 1, 0) },
+};
+/** 전기 신호의 길: 동방 결절(우심방 위) → 방실 결절 → 심실 사이 벽을 따라 심첨으로 */
+const SA = V(-2.6, 4.2, 0.6);
+const AV = V(-0.6, 0.75, 0.4);
+const APEX = V(2.2, -4.5, 0.6);
+
+// ---- 몸 (심장 가운데 = 원점, 키 약 175 cm: 발 −128, 머리 꼭대기 +47) ----
+const LUNG_L = V(11, 3, -1.5);
+const LUNG_R = V(-11, 3, -1.5);
+const LUNG_SIZE = V(6.5, 12, 7.5);
+const FOOT_CAP = V(9.5, -120, 3);
+
+/** 동맥 (심장에서 멀어지는 방향으로 점을 적는다 — 맥박이 그 방향으로 번진다) */
+const ARTERIES: THREE.Vector3[][] = [
+  // 대동맥 → 배 → 왼다리 · 오른다리
+  [VALVES.aor.c, V(-0.4, 5.5, -0.4), V(0.8, 8.3, -1.6), V(2.8, 7.4, -3.4), V(3, 2, -4.6), V(2, -12, -5), V(0.6, -26, -5), V(0, -38, -4)],
+  [V(0, -38, -4), V(4.5, -45, -2.5), V(7.5, -70, -0.5), V(9, -96, -1.5), V(9.5, -116, 1.5), FOOT_CAP],
+  [V(0, -38, -4), V(-4.5, -45, -2.5), V(-7.5, -70, -0.5), V(-9, -96, -1.5), V(-9.5, -116, 1.5), V(-9.5, -120, 3)],
+  // 목 → 머리
+  [V(0.3, 8.6, -1.4), V(-1.8, 18, -1), V(-2.8, 30, 0.5), V(-2, 38, 1)],
+  [V(1.8, 8.6, -2.4), V(2.6, 18, -1.2), V(3, 30, 0.5), V(2.2, 38, 1)],
+  // 팔
+  [V(2.6, 8.2, -2.8), V(11, 15, -2.5), V(19.5, 14, -2), V(23.5, -10, 0), V(26, -40, 2), V(27.5, -54, 2.5)],
+  [V(-0.8, 8.4, -1), V(-11, 15, -2), V(-19.5, 14, -2), V(-23.5, -10, 0), V(-26, -40, 2), V(-27.5, -54, 2.5)],
+];
+/** 정맥 (몸 끝에서 심장으로 오는 방향으로 적는다) */
+const VEINS: THREE.Vector3[][] = [
+  [V(11.5, -121, 4.2), V(11.5, -116, 2.8), V(11, -96, -0.2), V(9.5, -70, 0.8), V(6.5, -45, -1.2), V(-1.5, -38, -2.6)],
+  [V(-11.5, -121, 4.2), V(-11.5, -116, 2.8), V(-11, -96, -0.2), V(-9.5, -70, 0.8), V(-6.5, -45, -1.2), V(-1.5, -38, -2.6)],
+  [V(-1.5, -38, -2.6), V(-2.5, -24, -3.2), V(-2.8, -12, -2.6), V(-2.6, -3.2, -0.6), V(-2.6, -0.2, 0.2)],
+  [V(-4.5, 38, 1.8), V(-5, 30, 1.6), V(-4.2, 18, 0.4), V(-3.4, 10, 0), V(-2.9, 4.3, 0.3)],
+  [V(4.6, 38, 1.8), V(5, 30, 1.6), V(4.2, 18, 0.4), V(-1.5, 11.2, 0), V(-3.4, 10, 0)],
+  [V(29.5, -54, 3.5), V(28, -40, 3.4), V(25.5, -10, 1.6), V(21, 15.5, -0.6), V(10, 13.5, -0.6), V(-1.5, 11.2, 0)],
+  [V(-29.5, -54, 3.5), V(-28, -40, 3.4), V(-25.5, -10, 1.6), V(-21, 15.5, -0.6), V(-10, 13.5, -0.6), V(-3.4, 10, 0)],
+];
+/** 폐로 가는 길(산소가 적은 피) · 폐에서 오는 길(산소가 많은 피) */
+const PULM_A: THREE.Vector3[][] = [
+  [VALVES.pul.c, V(-0.1, 5, 1.4), V(-2, 6.2, 0), V(-6, 5.2, -1), LUNG_R.clone().add(V(1.5, 0, 0))],
+  [V(-0.1, 5, 1.4), V(2.5, 6.4, -0.5), V(6.5, 5.4, -1.5), LUNG_L.clone().add(V(-1.5, 0, 0))],
+];
+const PULM_V: THREE.Vector3[][] = [
+  [LUNG_R.clone().add(V(1.5, -3, -0.5)), V(-5, 1, -2.8), V(-1.5, 2.4, -3), LA.c.clone().add(V(-1, 0, 0))],
+  [LUNG_L.clone().add(V(-1.5, -3, -0.5)), V(6.5, 1.5, -2.8), LA.c.clone().add(V(1, 0, 0))],
+];
+
+/** 피 한 방울의 길 (TRIP 시각표의 구간마다 하나) */
+function tripCurves() {
+  const C = (pts: THREE.Vector3[]) => new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  const rvMid = RV.base.clone().addScaledVector(AXIS, RV.len * 0.45);
+  const lvMid = LV.base.clone().addScaledVector(AXIS, LV.len * 0.45);
+  const lungR = LUNG_R.clone().add(V(1.5, 0, 0));
+  const legA = ARTERIES[1];
+  const legV = VEINS[0];
+  return [
+    { t0: TRIP.ra, t1: TRIP.pa, c: C([RA.c, VALVES.tri.c, rvMid, VALVES.pul.c]) },
+    { t0: TRIP.pa, t1: TRIP.lungCap0, c: C(PULM_A[0]) },
+    { t0: TRIP.lungCap0, t1: TRIP.lungCap1, c: C([lungR, lungR.clone().add(V(-1.6, -1.2, 0.8)), lungR.clone().add(V(-0.6, -2.4, -0.6)), PULM_V[0][0]]) },
+    { t0: TRIP.lungCap1, t1: TRIP.la, c: C(PULM_V[0]) },
+    { t0: TRIP.la, t1: TRIP.ao, c: C([LA.c, VALVES.mit.c, lvMid, VALVES.aor.c]) },
+    { t0: TRIP.ao, t1: TRIP.legCap0, c: C([...ARTERIES[0], ...legA.slice(1)]) },
+    { t0: TRIP.legCap0, t1: TRIP.legCap1, c: C([FOOT_CAP, FOOT_CAP.clone().add(V(0.8, -0.8, 1.2)), legV[0]]) },
+    { t0: TRIP.legCap1, t1: TRIP.back, c: C([...legV, ...VEINS[2].slice(1), RA.c]) },
+  ];
+}
+
+export class HeartView {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera: THREE.PerspectiveCamera;
+  private scene = new THREE.Scene();
+  private controls: OrbitControls;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private labelsEl: HTMLElement;
+  private labels = new Map<string, HTMLElement>();
+  private time = 0;
+
+  private heartG = new THREE.Group();
+  private bodyG = new THREE.Group();
+  private ch: Record<'lv' | 'rv' | 'la' | 'ra', { blood: THREE.Mesh; wall: THREE.Mesh; wallMat: THREE.MeshStandardMaterial }> = {} as never;
+  private leaflets: Record<keyof typeof VALVES, THREE.Group[]> = { tri: [], pul: [], mit: [], aor: [] };
+  private sigPulse!: THREE.Sprite;
+  private saGlow!: THREE.Sprite;
+  private avGlow!: THREE.Sprite;
+  private sigPath!: THREE.Mesh;
+  private vesselMats: THREE.ShaderMaterial[] = [];
+  /** 온몸의 혈관 (심장 가까이에서는 흐리게 — 심장을 가리지 않게) */
+  private bodyVesselMats: THREE.ShaderMaterial[] = [];
+  private glassMats: THREE.ShaderMaterial[] = [];
+  private lungMats: THREE.ShaderMaterial[] = [];
+  private capNets: THREE.LineSegments[] = [];
+  private drop!: THREE.Sprite;
+  private dropCore!: THREE.Mesh;
+  private trip = tripCurves();
+  private parts!: THREE.Points;
+  private partU: Float32Array = new Float32Array(0);
+  private partSide: Uint8Array = new Uint8Array(0);
+  private partOff: Float32Array = new Float32Array(0);
+  private paths: { right: THREE.CatmullRomCurve3; left: THREE.CatmullRomCurve3 };
+
+  private beat: Beat = simulate(HR_REST);
+  /** 지난 프레임의 박동 시각 (피 알갱이를 그만큼 옮긴다) */
+  private lastBeatT = 0;
+  private extra = 0;
+
+  private st: ViewState = { stage: 'body', t: 0, rate: 1 / 10, p0: 0, p1: 0, d0: 0, d1: 0, flow: 0, fin: 0, hr: HR_REST, keep: 0 };
+  private tweens: Record<string, gsap.core.Tween | null> = {};
+  private camTween: { t0: number; dur: number; from: Pose; to: Pose } | null = null;
+  private insets = { left: 0, bottom: 0 };
+  private noTop = false;
+  private needSync = false;
+  private last = performance.now();
+  private still = new URLSearchParams(location.search).has('still');
+  private low: boolean;
+  private drift = 0;
+  onChange: (() => void) | null = null;
+
+  constructor(private root: HTMLElement) {
+    const qs = new URLSearchParams(location.search);
+    this.low = qs.has('lq') || (Math.min(innerWidth, innerHeight) < 600 && devicePixelRatio > 2.5);
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, this.low ? 1.5 : 2));
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.95;
+    this.renderer.setClearColor(0x06070c, 1);
+    root.append(this.renderer.domElement);
+    this.labelsEl = document.createElement('div');
+    this.labelsEl.className = 'labels3d';
+    root.append(this.labelsEl);
+
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+
+    this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 2000);
+    this.scene.add(this.camera);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.06;
+    this.controls.enablePan = false;
+    this.controls.minDistance = 4;
+    this.controls.maxDistance = 900;
+    this.controls.addEventListener('start', () => (this.camTween = null));
+
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: qs.has('lq') ? 0 : this.low ? 2 : 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.35, 0.5, 0.9);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    const key = new THREE.DirectionalLight(0xfff2ea, 1.6);
+    key.position.set(8, 14, 16);
+    const rimL = new THREE.DirectionalLight(0x8fb4ff, 0.9);
+    rimL.position.set(-12, 6, -10);
+    this.scene.add(key, rimL, new THREE.AmbientLight(0x3a3040, 0.7));
+
+    const rvMid = RV.base.clone().addScaledVector(AXIS, RV.len * 0.5);
+    const lvMid = LV.base.clone().addScaledVector(AXIS, LV.len * 0.5);
+    this.paths = {
+      right: new THREE.CatmullRomCurve3([V(-2.6, -3, -0.4), RA.c.clone().add(V(-0.4, 0, 0)), VALVES.tri.c, rvMid, RV.base.clone().addScaledVector(AXIS, RV.len * 0.2).add(V(0.3, 0, 0.3)), VALVES.pul.c, V(-0.1, 5, 1.4)], false, 'centripetal'),
+      left: new THREE.CatmullRomCurve3([LA.c.clone().add(V(1.6, 0, -0.2)), LA.c, VALVES.mit.c, lvMid, LV.base.clone().addScaledVector(AXIS, LV.len * 0.2).add(V(-0.4, 0, 0.3)), VALVES.aor.c, V(-0.4, 5.5, -0.4)], false, 'centripetal'),
+    };
+
+    this.buildHeart();
+    this.buildBody();
+    this.buildParticles();
+    this.buildDrop();
+    this.scene.add(this.heartG, this.bodyG);
+
+    new ResizeObserver(() => this.resize()).observe(root);
+    this.resize();
+    this.sync();
+    this.flyTo(this.pose('heartFront'), true);
+    const loop = () => {
+      this.frame();
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+
+  // =====================================================================
+  // 재료
+  // =====================================================================
+
+  /** 둥글고 부드러운 점 (PointsMaterial 기본은 네모 점) */
+  private dotTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,255,255,1)');
+    gr.addColorStop(0.3, 'rgba(255,255,255,0.75)');
+    gr.addColorStop(0.65, 'rgba(255,255,255,0.15)');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr;
+    g.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+
+  private glow(color: THREE.Color, size: number) {
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.dotTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+    s.scale.setScalar(size);
+    return s;
+  }
+
+  /** 혈관: 빛 + 가장자리 밝게 + 맥박 띠(피날레) — 셰이더 규칙: pow 없음, 색은 max(c, 0.) */
+  private vesselMat(color: THREE.Color, len: number, dir: number, alpha = 1) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uC: { value: color.clone() }, uTime: { value: 0 }, uGlow: { value: 0 }, uLen: { value: len }, uDir: { value: dir }, uA: { value: alpha } },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+        void main(){ vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uC; uniform float uTime; uniform float uGlow; uniform float uLen; uniform float uDir; uniform float uA;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+        void main(){
+          vec3 n = normalize(vN + vec3(0., 0., 1e-4)); vec3 v = normalize(vV + vec3(0., 0., 1e-4));
+          float lam = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.35, 0.75, 0.55))), 0.);
+          float rim = 1. - clamp(abs(dot(n, v)), 0., 1.); rim = rim * rim;
+          float d = (uDir > 0. ? vUv.x : 1. - vUv.x) * uLen;
+          float ph = fract(d / 60. - uTime);
+          float w = (ph - 0.5) * 12.; float wave = 1. / (1. + w * w);
+          vec3 col = uC * lam + uC * rim * 0.45 + uC * wave * uGlow * 2.2 + vec3(1.) * wave * uGlow * 0.25;
+          gl_FragColor = vec4(max(col, 0.), uA);
+        }`,
+      transparent: true,
+      depthWrite: alpha >= 1,
+    });
+    this.vesselMats.push(m);
+    return m;
+  }
+
+  /** 유리 같은 몸 · 폐: 가장자리만 은은하게 */
+  private glassMat(color: THREE.Color, k: number, list: THREE.ShaderMaterial[]) {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uC: { value: color.clone() }, uA: { value: 0 }, uK: { value: k } },
+      vertexShader: `varying vec3 vN; varying vec3 vV; void main(){ vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uC; uniform float uA; uniform float uK; varying vec3 vN; varying vec3 vV;
+        void main(){ vec3 n = normalize(vN + vec3(0., 0., 1e-4)); vec3 v = normalize(vV + vec3(0., 0., 1e-4));
+          float rim = 1. - clamp(abs(dot(n, v)), 0., 1.); float a = (rim * rim * 0.9 + uK) * uA;
+          gl_FragColor = vec4(max(uC * a, 0.), 1.); }`,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      side: THREE.DoubleSide,
+    });
+    list.push(m);
+    return m;
+  }
+
+  private tube(pts: THREE.Vector3[], r: number, mat: THREE.Material) {
+    const c = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    return new THREE.Mesh(new THREE.TubeGeometry(c, Math.max(24, Math.round(c.getLength() * 1.2)), r, 10, false), mat);
+  }
+  private curveLen(pts: THREE.Vector3[]) {
+    return new THREE.CatmullRomCurve3(pts, false, 'centripetal').getLength();
+  }
+
+  // =====================================================================
+  // 심장: 방 네 개 · 판막 네 개 · 큰 혈관 · 전기 신호 길
+  // =====================================================================
+
+  /** 심실 모양: 위가 판막 쪽(둥근 바닥), 아래로 갈수록 가늘어져 끝(심첨). 원점 = 바닥, 길이 1, −y 방향 */
+  private ventricleGeo() {
+    const pts: THREE.Vector2[] = [];
+    const n = 40;
+    for (let i = 0; i <= n; i++) {
+      const y = -0.22 + (1.22 * i) / n; // −0.22(바닥 위 둥근 곳) → 1(끝)
+      const r = y < 0 ? Math.sqrt(Math.max(0, 1 - (y / 0.22) * (y / 0.22))) : Math.sqrt(Math.max(0, 1 - y * y)) * (1 - 0.3 * y);
+      pts.push(new THREE.Vector2(Math.max(r, 0.0001), -y));
+    }
+    pts.reverse();
+    const g = new THREE.LatheGeometry(pts, 48);
+    g.computeVertexNormals();
+    return g;
+  }
+
+  private buildHeart() {
+    const vg = this.ventricleGeo();
+    const sg = new THREE.SphereGeometry(1, 48, 32);
+    const q = new THREE.Quaternion().setFromUnitVectors(V(0, -1, 0), AXIS);
+    const mk = (geo: THREE.BufferGeometry, blood: THREE.Color, order: number) => {
+      const bMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: blood, roughness: 0.35, metalness: 0.05, emissive: blood, emissiveIntensity: 0.18 }));
+      const wallMat = new THREE.MeshStandardMaterial({ color: MUSCLE, roughness: 0.55, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide, emissive: SPARK, emissiveIntensity: 0 });
+      const wall = new THREE.Mesh(geo, wallMat);
+      wall.renderOrder = order;
+      return { blood: bMesh, wall, wallMat };
+    };
+    this.ch.lv = mk(vg, RED, 3);
+    this.ch.rv = mk(vg, BLUE, 4);
+    this.ch.la = mk(sg, RED, 2);
+    this.ch.ra = mk(sg, BLUE, 2);
+    for (const k of ['lv', 'rv'] as const) {
+      const d = k === 'lv' ? LV : RV;
+      for (const m of [this.ch[k].blood, this.ch[k].wall]) {
+        m.position.copy(d.base);
+        m.quaternion.copy(q);
+      }
+    }
+    for (const k of ['la', 'ra'] as const) {
+      const d = k === 'la' ? LA : RA;
+      for (const m of [this.ch[k].blood, this.ch[k].wall]) m.position.copy(d.c);
+    }
+    for (const k of ['lv', 'rv', 'la', 'ra'] as const) this.heartG.add(this.ch[k].blood, this.ch[k].wall);
+
+    // 판막: 고리 + 날개 (열림 = 피가 나가는 쪽으로 젖혀짐)
+    const ringMat = new THREE.MeshStandardMaterial({ color: '#f3e6da', roughness: 0.5, emissive: '#f3e6da', emissiveIntensity: 0.15 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: '#fff4ea', roughness: 0.45, side: THREE.DoubleSide, transparent: true, opacity: 0.92, emissive: '#fff4ea', emissiveIntensity: 0.2 });
+    for (const [k, v] of Object.entries(VALVES) as [keyof typeof VALVES, (typeof VALVES)['tri']][]) {
+      const g = new THREE.Group();
+      g.position.copy(v.c);
+      g.quaternion.setFromUnitVectors(V(0, 1, 0), v.dir.clone().normalize());
+      const R = k === 'tri' || k === 'mit' ? 1.15 : 0.95;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.11, 10, 40), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      g.add(ring);
+      const nLeaf = k === 'mit' ? 2 : 3;
+      for (let i = 0; i < nLeaf; i++) {
+        const a = (i / nLeaf) * Math.PI * 2;
+        const hinge = new THREE.Group();
+        hinge.position.set(Math.cos(a) * R, 0, Math.sin(a) * R);
+        hinge.rotation.y = -a;
+        // 날개: 고리에서 가운데로 향하는 부채꼴 (hinge 기준 −x 방향)
+        const leaf = new THREE.Mesh(new THREE.CircleGeometry(R, 16, Math.PI - Math.PI / nLeaf, (2 * Math.PI) / nLeaf), leafMat);
+        leaf.rotation.x = -Math.PI / 2;
+        leaf.position.x = 0;
+        hinge.add(leaf);
+        g.add(hinge);
+        this.leaflets[k].push(hinge);
+      }
+      this.heartG.add(g);
+    }
+
+    // 큰 혈관 (심장 근처)
+    const nearA = this.vesselMat(RED, 30, 1);
+    const nearV = this.vesselMat(BLUE, 30, -1);
+    const pa = this.vesselMat(BLUE, 20, 1);
+    const pv = this.vesselMat(RED, 20, -1);
+    this.heartG.add(this.tube(ARTERIES[0].slice(0, 5), 1.15, nearA));
+    this.heartG.add(this.tube(VEINS[2].slice(2), 1.05, nearV));
+    this.heartG.add(this.tube(VEINS[3].slice(3), 0.95, nearV));
+    for (const p of PULM_A) this.heartG.add(this.tube(p, 0.85, pa));
+    for (const p of PULM_V) this.heartG.add(this.tube(p, 0.55, pv));
+
+    // 전기 신호: 동방 결절 · 방실 결절 · 길
+    this.saGlow = this.glow(SPARK, 1.6);
+    this.saGlow.position.copy(SA);
+    this.avGlow = this.glow(SPARK, 1.3);
+    this.avGlow.position.copy(AV);
+    this.sigPulse = this.glow(SPARK, 2.2);
+    const sp = new THREE.CatmullRomCurve3([SA, V(-1.8, 2.4, 0.6), AV, V(0.6, -1.4, 0.6), APEX]);
+    this.sigPath = new THREE.Mesh(new THREE.TubeGeometry(sp, 60, 0.07, 6), new THREE.MeshBasicMaterial({ color: SPARK, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.heartG.add(this.saGlow, this.avGlow, this.sigPulse, this.sigPath);
+  }
+
+  // =====================================================================
+  // 몸: 유리 같은 사람 · 폐 · 온몸의 혈관 · 가는 혈관(폐 · 발끝)
+  // =====================================================================
+
+  private buildBody() {
+    const glassC = new THREE.Color('#7fa6d8');
+    const gm = this.glassMat(glassC, 0.015, this.glassMats);
+    const add = (g: THREE.BufferGeometry, p: THREE.Vector3, s = V(1, 1, 1), rz = 0) => {
+      const m = new THREE.Mesh(g, gm);
+      m.position.copy(p);
+      m.scale.copy(s);
+      m.rotation.z = rz;
+      m.renderOrder = 10;
+      this.bodyG.add(m);
+    };
+    add(new THREE.CapsuleGeometry(13, 34, 8, 24), V(0, -10, -1.5), V(1.3, 1, 0.72));
+    add(new THREE.SphereGeometry(10, 32, 24), V(0, 36, 1), V(0.85, 1.08, 0.95));
+    add(new THREE.CylinderGeometry(4.5, 5.5, 10, 20), V(0, 24, 0));
+    for (const s of [1, -1]) {
+      add(new THREE.CapsuleGeometry(3.8, 62, 6, 16), V(s * 25, -20, 1), V(1, 1, 1), s * 0.08);
+      add(new THREE.CapsuleGeometry(6.2, 78, 6, 16), V(s * 9.5, -85, 0), V(1, 1, 1), s * -0.02);
+    }
+
+    // 폐
+    const lungC = new THREE.Color('#ff9fb0');
+    for (const c of [LUNG_L, LUNG_R]) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), this.glassMat(lungC, 0.05, this.lungMats));
+      m.position.copy(c);
+      m.scale.copy(LUNG_SIZE);
+      m.renderOrder = 9;
+      this.bodyG.add(m);
+    }
+
+    // 온몸의 혈관 (심장 근처 굵은 부분은 heartG 에)
+    ARTERIES.forEach((pts, i) => {
+      const r = i === 0 ? 1.0 : i < 3 ? 0.62 : 0.45;
+      const m = this.vesselMat(RED, this.curveLen(pts) + (i === 1 || i === 2 ? 60 : i > 4 ? 18 : 0), 1);
+      this.bodyVesselMats.push(m);
+      this.bodyG.add(this.tube(i === 0 ? pts.slice(3) : pts, r, m));
+    });
+    VEINS.forEach((pts, i) => {
+      const r = i === 2 ? 1.0 : i < 2 ? 0.7 : 0.5;
+      const m = this.vesselMat(BLUE, this.curveLen(pts), -1);
+      this.bodyVesselMats.push(m);
+      this.bodyG.add(this.tube(i === 2 ? pts.slice(0, 4) : pts, r, m));
+    });
+
+    // 가는 혈관 그물: 폐(파랑 → 빨강) · 발끝(빨강 → 파랑)
+    const net = (center: THREE.Vector3, size: THREE.Vector3, from: THREE.Color, to: THREE.Color, n: number) => {
+      const pos: number[] = [];
+      const col: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const a = V((Math.random() * 2 - 1) * size.x, (Math.random() * 2 - 1) * size.y, (Math.random() * 2 - 1) * size.z).add(center);
+        const b = a.clone().add(V(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(size.length() * 0.35));
+        pos.push(a.x, a.y, a.z, b.x, b.y, b.z);
+        const k = i / n;
+        const c1 = from.clone().lerp(to, k), c2 = from.clone().lerp(to, Math.min(1, k + 0.1));
+        col.push(c1.r, c1.g, c1.b, c2.r, c2.g, c2.b);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+      this.capNets.push(l);
+      this.bodyG.add(l);
+    };
+    net(LUNG_R.clone().add(V(0, -1, 0)), V(3.5, 6, 3.5), BLUE, RED, 220);
+    net(LUNG_L.clone().add(V(0, -1, 0)), V(3.5, 6, 3.5), BLUE, RED, 220);
+    net(FOOT_CAP.clone().add(V(1, -0.5, 0.6)), V(1.6, 1.2, 1.4), RED, BLUE, 90);
+    net(V(-10.5, -120.5, 3.6), V(1.6, 1.2, 1.4), RED, BLUE, 90);
+  }
+
+  // =====================================================================
+  // 피 알갱이 (심장 안): 오른쪽 길(파랑) · 왼쪽 길(빨강) — 빠르기 = 계산한 흐름
+  // =====================================================================
+
+  private buildParticles() {
+    const n = this.low ? 220 : 360;
+    const pos = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3);
+    this.partU = new Float32Array(n);
+    this.partSide = new Uint8Array(n);
+    this.partOff = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) {
+      this.partU[i] = Math.random();
+      this.partSide[i] = i % 2;
+      this.partOff.set([(Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 1.4], i * 3);
+      const c = i % 2 ? RED : BLUE;
+      col.set([c.r * 1.3, c.g * 1.3, c.b * 1.3], i * 3);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    this.parts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.42, map: this.dotTex, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true }));
+    this.parts.frustumCulled = false;
+    this.parts.renderOrder = 5;
+    this.heartG.add(this.parts);
+  }
+
+  private buildDrop() {
+    // 피 한 방울은 심장 · 혈관 안에 있어도 늘 보이게 (가려지지 않게 맨 위에 그린다)
+    this.drop = this.glow(new THREE.Color('#ffffff'), 3.2);
+    (this.drop.material as THREE.SpriteMaterial).depthTest = false;
+    this.dropCore = new THREE.Mesh(new THREE.SphereGeometry(0.45, 20, 14), new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true }));
+    this.drop.renderOrder = 30;
+    this.dropCore.renderOrder = 31;
+    this.scene.add(this.drop, this.dropCore);
+  }
+
+  // =====================================================================
+  // 상태
+  // =====================================================================
+
+  get(): ViewState {
+    return { ...this.st };
+  }
+  /** 축: 출발 후 지난 시간 (초) */
+  p() {
+    return this.st.p0 + (this.st.p1 - this.st.p0) * this.st.t;
+  }
+  /** 박동 안의 시각 (초) */
+  beatT() {
+    return mod(this.p() + this.extra, this.beat.T);
+  }
+  set(p: Partial<ViewState>) {
+    for (const k of Object.keys(p) as (keyof ViewState)[]) this.tweens[k]?.kill();
+    Object.assign(this.st, p);
+    if (p.t !== undefined || p.p0 !== undefined) this.extra = 0;
+    this.sync();
+  }
+  animate(p: Partial<ViewState>, dur = 1.4, ease = 'power2.inOut', onDone?: () => void) {
+    let first = true;
+    for (const k of Object.keys(p) as (keyof ViewState)[]) {
+      if (k === 'stage') continue;
+      this.tweens[k]?.kill();
+      const done = first ? onDone : undefined;
+      first = false;
+      this.tweens[k] = gsap.to(this.st, { [k]: p[k] as number, duration: dur, ease, onUpdate: () => (this.needSync = true), onComplete: done });
+    }
+  }
+  stop() {
+    for (const k of Object.keys(this.tweens)) this.tweens[k]?.kill();
+  }
+  /** 지금 화면의 계산값 (그림 패널 · HUD) */
+  sample() {
+    return sampleAt(this.beat, this.beatT());
+  }
+  beatInfo() {
+    return this.beat;
+  }
+
+  private sync() {
+    const hr = Math.round(this.st.hr);
+    if (hr !== this.beat.hr) this.beat = simulate(hr);
+    this.syncHeart();
+    this.syncDrop();
+    this.onChange?.();
+  }
+
+  private syncHeart() {
+    const b = this.beat;
+    const tb = this.beatT();
+    const s = sampleAt(b, tb);
+    // 심실: 부피가 줄면 굵기가 많이, 길이가 조금 준다. 벽(근육)은 부피가 그대로라 짤수록 두꺼워진다
+    const vent = (k: 'lv' | 'rv', d: typeof LV, v: number) => {
+      const kIn = v / d.vRef;
+      const sr = Math.pow(kIn, 0.4), sl = Math.pow(kIn, 0.2);
+      this.ch[k].blood.scale.set(d.r * sr, d.len * sl, d.rz * sr);
+      const kOut = (v + d.muscle) / (d.vRef + d.muscle);
+      const or = Math.pow(kOut, 0.4) * 1.28, ol = Math.pow(kOut, 0.2) * 1.08;
+      this.ch[k].wall.scale.set(d.r * or, d.len * ol, d.rz * or);
+    };
+    vent('lv', LV, s.vLV);
+    vent('rv', RV, s.vLV); // 오른쪽은 같은 양을 같은 때에 (개략)
+    const atr = (k: 'la' | 'ra', d: typeof LA, v: number) => {
+      const f = Math.cbrt(Math.max(0.2, v / d.vRef));
+      this.ch[k].blood.scale.copy(d.r).multiplyScalar(f * 0.86);
+      this.ch[k].wall.scale.copy(d.r).multiplyScalar(f * 0.86 + 0.32);
+    };
+    atr('la', LA, s.vLA);
+    atr('ra', RA, s.vLA);
+    // 짜는 동안 근육이 빛난다 (전기 신호를 받은 곳)
+    const lvA = lvActivation(tb, b.T, b.pr), laA = laActivation(tb, b.T);
+    this.ch.lv.wallMat.emissiveIntensity = this.ch.rv.wallMat.emissiveIntensity = 0.55 * lvA;
+    this.ch.la.wallMat.emissiveIntensity = this.ch.ra.wallMat.emissiveIntensity = 0.55 * laA;
+    // 판막: 열림 각도 (열리고 닫히는 순간을 아주 짧게 부드럽게)
+    const near = (q: Float32Array) => {
+      const u = (tb / b.T) * b.n;
+      let k = 0;
+      for (let d = -3; d <= 3; d++) k += q[mod(Math.floor(u) + d, b.n)] > 0 ? 1 : 0;
+      return k / 7;
+    };
+    const mitK = near(b.qMV), aorK = near(b.qAV);
+    const open = (k: keyof typeof VALVES, x: number) => this.leaflets[k].forEach((h) => (h.rotation.z = -1.25 * x));
+    open('mit', mitK);
+    open('tri', mitK);
+    open('aor', aorK);
+    open('pul', aorK);
+    // 전기 신호
+    const sig = this.signalPos(tb);
+    this.sigPulse.visible = sig !== null;
+    if (sig) this.sigPulse.position.copy(sig);
+    const saK = tb < 0.06 ? 1 - tb / 0.06 : 0;
+    (this.saGlow.material as THREE.SpriteMaterial).opacity = 0.35 + 0.65 * saK;
+    const avK = tb > 0.04 && tb < b.pr + 0.02 ? 1 : 0.3;
+    (this.avGlow.material as THREE.SpriteMaterial).opacity = avK;
+  }
+
+  /** 전기 신호의 위치: 동방 결절 → (심방에 퍼짐) 방실 결절에서 기다림 → 심실 사이 벽을 따라 심첨으로 */
+  private signalPos(tb: number): THREE.Vector3 | null {
+    const pr = this.beat.pr;
+    if (tb < 0.05) return SA.clone().lerp(V(-1.8, 2.4, 0.6), tb / 0.05);
+    if (tb < 0.08) return V(-1.8, 2.4, 0.6).lerp(AV, (tb - 0.05) / 0.03);
+    if (tb < pr) return AV.clone();
+    if (tb < pr + 0.05) return AV.clone().lerp(APEX, (tb - pr) / 0.05);
+    return null;
+  }
+
+  /** 피 한 방울의 자리 · 색 (TRIP 시각표) */
+  dropAt(p: number) {
+    const tp = mod(p, TRIP.back);
+    const seg = this.trip.find((s) => tp >= s.t0 && tp < s.t1) ?? this.trip[this.trip.length - 1];
+    const k = clamp01((tp - seg.t0) / (seg.t1 - seg.t0));
+    const pos = seg.c.getPointAt(k);
+    let red = 0;
+    if (tp < TRIP.lungCap0) red = 0;
+    else if (tp < TRIP.lungCap1) red = (tp - TRIP.lungCap0) / (TRIP.lungCap1 - TRIP.lungCap0);
+    else if (tp < TRIP.legCap0) red = 1;
+    else if (tp < TRIP.legCap1) red = 1 - (tp - TRIP.legCap0) / (TRIP.legCap1 - TRIP.legCap0);
+    return { pos, red, seg: this.trip.indexOf(seg) };
+  }
+  private syncDrop() {
+    const on = this.st.flow > 0.5;
+    this.drop.visible = this.dropCore.visible = on;
+    if (!on) return;
+    const d = this.dropAt(this.p());
+    this.drop.position.copy(d.pos);
+    this.dropCore.position.copy(d.pos);
+    const c = BLUE.clone().lerp(RED, d.red);
+    (this.drop.material as THREE.SpriteMaterial).color.copy(c).multiplyScalar(1.6);
+    (this.dropCore.material as THREE.MeshBasicMaterial).color.copy(c).lerp(new THREE.Color('#ffffff'), 0.35);
+  }
+
+  /** 박동 단계 (HUD · 그림 패널) */
+  phase(): 'atria' | 'toVent' | 'build' | 'eject' | 'relax' | 'fill' {
+    const b = this.beat, tb = this.beatT(), e = b.ev;
+    if (tb < 0.14) return 'atria';
+    if (tb < e.mvClose) return 'toVent';
+    if (tb < e.avOpen) return 'build';
+    if (tb < e.avClose) return 'eject';
+    if (tb < e.mvOpen) return 'relax';
+    return 'fill';
+  }
+
+  hud(): { big: string; name: string; env: string } {
+    const p = this.p();
+    const s = this.sample();
+    if (this.st.flow > 0.5) {
+      const d = this.dropAt(p);
+      return { big: T.tripBig(p), name: T.tripSeg[d.seg], env: T.tripEnv[d.seg] };
+    }
+    const ph = this.phase();
+    return { big: T.beatBig(this.beatT()), name: T.phase[ph], env: T.pressEnv(Math.round(s.pLV), Math.round(s.pAo), this.beat.hr) };
+  }
+
+  // =====================================================================
+  // 카메라
+  // =====================================================================
+
+  pose(preset: CamPreset): Pose {
+    const portrait = this.root.clientWidth < this.root.clientHeight;
+    const f = portrait ? 1.55 : 1;
+    switch (preset) {
+      case 'heartFront':
+        return { pos: V(5, 4, 30).multiplyScalar(f), look: V(0.2, 0, 0) };
+      case 'heartSide':
+        return { pos: V(22, 6, 18).multiplyScalar(f), look: V(0.4, 0, -0.5) };
+      case 'valves':
+        return { pos: V(3, 15, 17).multiplyScalar(f), look: V(-0.2, 1.4, 0) };
+      case 'signal':
+        return { pos: V(-9, 6, 22).multiplyScalar(f), look: V(-0.6, 0, 0.3) };
+      case 'lungs':
+        return { pos: V(4, 12, 72).multiplyScalar(f), look: V(0, 2, 0) };
+      case 'chest':
+        return { pos: V(10, 14, 120).multiplyScalar(f), look: V(0, 0, 0) };
+      case 'leg':
+        return { pos: FOOT_CAP.clone().add(V(22, 12, 30).multiplyScalar(f)), look: FOOT_CAP.clone().add(V(0, 2, 0)) };
+      case 'finale':
+        return this.finPose(0);
+      case 'body':
+      case 'wide':
+      default:
+        return portrait ? { pos: V(70, -15, 470), look: V(0, -42, 0) } : { pos: V(60, -10, 300), look: V(0, -40, 0) };
+    }
+  }
+  /** 무대가 하나라 다가가 바꾸는 전환이 없다 (다른 작품과 같은 틀) */
+  zoomPair(_from: Stage, _to: Stage, _toP = 0): { out: Pose; in: Pose } {
+    void _from; void _to; void _toP;
+    return { out: this.currentPose(), in: this.currentPose() };
+  }
+
+  /** 피날레: 심장 바로 앞 → 돌면서 물러나 온몸이 한 화면에 */
+  finPose(t: number): Pose {
+    const portrait = this.root.clientWidth < this.root.clientHeight;
+    const k = sstep(0.03, 0.75, t);
+    const look = V(0.2, 0, 0).lerp(V(0, -38, 0), sstep(0.2, 0.8, t));
+    const d0 = portrait ? 40 : 28, d1 = portrait ? 440 : 290;
+    const dist = d0 * Math.pow(d1 / d0, k);
+    const a = 0.35 - 0.55 * k + 0.05 * Math.sin(t * 3);
+    const el = 0.16 - 0.1 * k;
+    const dir = V(Math.sin(a) * Math.cos(el), Math.sin(el), Math.cos(a) * Math.cos(el));
+    return { pos: look.clone().addScaledVector(dir, dist), look };
+  }
+
+  flyTo(p: Pose, instant = false, dur = 1800) {
+    if (instant) {
+      this.camera.position.copy(p.pos);
+      this.controls.target.copy(p.look);
+      this.camTween = null;
+      return;
+    }
+    this.camTween = { t0: performance.now(), dur, from: this.currentPose(), to: p };
+  }
+  setPoseBetween(a: Pose, b: Pose, k: number) {
+    const look = a.look.clone().lerp(b.look, k);
+    const oa = a.pos.clone().sub(a.look), ob = b.pos.clone().sub(b.look);
+    const la = Math.max(oa.length(), 1e-6), lb = Math.max(ob.length(), 1e-6);
+    const dir = oa.multiplyScalar(1 / la).lerp(ob.multiplyScalar(1 / lb), k);
+    if (dir.lengthSq() < 1e-8) dir.set(0, 0.3, 1);
+    dir.normalize();
+    this.controls.target.copy(look);
+    this.camera.position.copy(look).addScaledVector(dir, la * Math.pow(lb / la, k));
+  }
+  currentPose(): Pose {
+    return { pos: this.camera.position.clone(), look: this.controls.target.clone() };
+  }
+  setDocMode(on: boolean) {
+    this.controls.enabled = !on;
+    this.camTween = null;
+  }
+  setInsets(left: number, bottom: number) {
+    this.insets = { left, bottom };
+    this.applyInsets();
+  }
+  private applyInsets() {
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    const top = this.noTop ? 0 : w < 900 ? 96 + this.panelH : 40;
+    this.camera.setViewOffset(w, h, -this.insets.left / 2, (this.insets.bottom - top) / 2, w, h);
+    this.camera.fov = w < h ? 58 : 42;
+    this.camera.updateProjectionMatrix();
+  }
+  private panelH = 0;
+  setPanelInset(px: number) {
+    if (Math.abs(px - this.panelH) < 1) return;
+    this.panelH = px;
+    this.applyInsets();
+  }
+  setTopInset(on: boolean) {
+    this.noTop = !on;
+    this.applyInsets();
+  }
+  private resize() {
+    const w = Math.max(2, this.root.clientWidth);
+    const h = Math.max(2, this.root.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = `${w}px`;
+    this.renderer.domElement.style.height = `${h}px`;
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.applyInsets();
+  }
+
+  // =====================================================================
+  // 이름표
+  // =====================================================================
+
+  private label(key: string, text: string, world: THREE.Vector3 | null, cls = '', opacity = 1) {
+    let el = this.labels.get(key);
+    if (!world || opacity < 0.05) {
+      if (el) el.style.display = 'none';
+      return;
+    }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = `lbl3d ${cls}`;
+      this.labelsEl.append(el);
+      this.labels.set(key, el);
+    }
+    if (el.textContent !== text) el.textContent = text;
+    const p = world.clone().project(this.camera);
+    if (p.z > 1 || p.z < -1) {
+      el.style.display = 'none';
+      return;
+    }
+    const w = this.root.clientWidth;
+    const h = this.root.clientHeight;
+    const y = ((1 - p.y) / 2) * h;
+    if (y < (this.noTop ? 8 : w < 900 ? 132 + this.panelH : 20) || y > h - this.insets.bottom - 8) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = '';
+    el.style.opacity = String(opacity);
+    const ew = el.offsetWidth;
+    const x = Math.min(w - 6 - ew / 2, Math.max(6 + ew / 2, ((p.x + 1) / 2) * w));
+    el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+  }
+
+  private drawLabels() {
+    const dist = this.camera.position.distanceTo(V(0, 0, 0));
+    const heart = this.st.fin < 0.5 && dist < 55;
+    const mid = this.st.fin < 0.5 && dist >= 45 && dist < 160;
+    const far = this.st.fin < 0.5 && dist >= 160;
+    const tip = (d: typeof LV, k: number) => d.base.clone().addScaledVector(AXIS, d.len * k);
+    this.label('ra', T.lRA, heart ? RA.c.clone().add(V(-2.6, 0.6, 1)) : null, 'lbl-tag');
+    this.label('la', T.lLA, heart ? LA.c.clone().add(V(2.4, 0.8, 0)) : null, 'lbl-tag');
+    this.label('rv', T.lRV, heart ? tip(RV, 0.55).add(V(-2.6, -0.4, 1.4)) : null, 'lbl-tag');
+    this.label('lv', T.lLV, heart ? tip(LV, 0.6).add(V(2.8, 0, 0)) : null, 'lbl-tag');
+    const vOn = heart && dist < 32;
+    this.label('aor', T.lAorta, heart ? V(1.2, 8.6, -1.6) : null, 'lbl-tag');
+    this.label('mit', T.lMitral, vOn ? VALVES.mit.c.clone().add(V(1.8, 0.2, 0.6)) : null, 'lbl-tag lbl-small');
+    this.label('tri', T.lTricuspid, vOn ? VALVES.tri.c.clone().add(V(-1.6, -0.4, 0.8)) : null, 'lbl-tag lbl-small');
+    this.label('sa', T.lSA, heart && this.sigPulse.visible ? SA.clone().add(V(-1.2, 0.9, 0)) : null, 'lbl-tag on lbl-small');
+    this.label('lungR', T.lLung, mid ? LUNG_R.clone().add(V(-3, 9, 0)) : null, 'lbl-tag');
+    this.label('lungL', T.lLung, mid ? LUNG_L.clone().add(V(3, 9, 0)) : null, 'lbl-tag');
+    this.label('heart', T.lHeart, (mid || far) ? V(4, 2, 2) : null, 'lbl-tag on');
+    this.label('artery', T.lArtery, far ? V(10, -75, 0) : null, 'lbl-tag');
+    this.label('vein', T.lVein, far ? V(-13, -75, 0) : null, 'lbl-tag');
+    if (this.st.flow > 0.5) {
+      const d = this.dropAt(this.p());
+      this.label('drop', T.lDrop, d.pos.clone().add(V(0, Math.max(1.2, dist * 0.03), 0)), 'lbl-tag on');
+    } else this.label('drop', '', null);
+  }
+
+  // =====================================================================
+  // 한 프레임
+  // =====================================================================
+
+  private frame() {
+    const now = performance.now();
+    const dt = this.still ? 0 : Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+    this.time += dt;
+    // 장면이 끝난 뒤에도 실제 빠르기로 계속 뛴다 (keep)
+    if (this.st.keep > 0.5 && this.st.t >= 1 && !this.still) {
+      this.extra += dt;
+      this.needSync = true;
+    }
+    if (this.needSync) {
+      this.needSync = false;
+      this.sync();
+    }
+    // 피 알갱이: 박동 시각이 흐른 만큼 — 심방 → 심실 구간은 승모판 흐름, 심실 → 동맥 구간은 대동맥판 흐름의 빠르기로
+    const tb = this.beatT();
+    let dtb = tb - this.lastBeatT;
+    if (dtb < -this.beat.T / 2) dtb += this.beat.T;
+    if (dtb < 0 || dtb > 0.2) dtb = 0;
+    this.lastBeatT = tb;
+    const s = this.sample();
+    const pos = this.parts.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const n = this.partU.length;
+    for (let i = 0; i < n; i++) {
+      let u = this.partU[i];
+      const inflow = u < 0.5;
+      const q = inflow ? s.qMV : s.qAV;
+      // 흐름 600 mL/s 일 때 구간 절반을 약 0.12초에 (빠르기 비율은 계산값, 크기는 화면용)
+      u += dtb * (0.04 + (q / 600) * 4) * (inflow ? 1 : 1.2);
+      if (u > 1) u -= 1;
+      this.partU[i] = u;
+      const c = (this.partSide[i] ? this.paths.left : this.paths.right).getPointAt(u);
+      const spread = Math.sin(u * Math.PI) * 0.8 + 0.2;
+      pos.setXYZ(i, c.x + this.partOff[i * 3] * spread, c.y + this.partOff[i * 3 + 1] * spread, c.z + this.partOff[i * 3 + 2] * spread);
+    }
+    pos.needsUpdate = true;
+
+    if (this.camTween) {
+      const { t0, dur, from, to } = this.camTween;
+      const k = Math.min(1, (now - t0) / dur);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+      this.setPoseBetween(from, to, e);
+      if (k >= 1) this.camTween = null;
+    } else if (this.controls.enabled && !this.still) {
+      // 켄 번스: 멈춘 장면도 아주 천천히 돈다
+      this.drift += dt;
+      const off = this.camera.position.clone().sub(this.controls.target);
+      off.applyAxisAngle(V(0, 1, 0), 0.02 * dt * Math.sin(this.drift * 0.05 + 1.2));
+      this.camera.position.copy(this.controls.target).add(off);
+    }
+    this.controls.update();
+    if (this.st.fin > 0.5) {
+      const fp = this.finPose(this.st.t);
+      this.camera.position.copy(fp.pos);
+      this.controls.target.copy(fp.look);
+      this.camTween = null;
+    }
+
+    // 카메라 거리에 따라: 가까우면 심장, 멀어지면 몸 · 폐 · 혈관
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const bodyA = sstep(45, 160, dist);
+    const lungA = sstep(42, 80, dist) * (1 - 0.6 * sstep(200, 400, dist));
+    this.glassMats.forEach((m) => (m.uniforms.uA.value = bodyA * 0.5));
+    this.lungMats.forEach((m) => (m.uniforms.uA.value = lungA * 0.5));
+    const netA = sstep(45, 80, dist) * 0.6;
+    this.capNets.forEach((l) => {
+      (l.material as THREE.LineBasicMaterial).opacity = netA;
+      l.visible = netA > 0.01;
+    });
+    const vesA = 0.1 + 0.9 * sstep(40, 110, dist);
+    this.bodyVesselMats.forEach((m) => {
+      m.uniforms.uA.value = vesA;
+      m.depthWrite = vesA > 0.97;
+    });
+    // 혈관 맥박 띠: 피날레에서 크게, 평소에는 박동마다 아주 옅게
+    const fin = this.st.fin > 0.5 ? sstep(0.1, 0.4, this.st.t) : 0;
+    const beatK = tb / this.beat.T;
+    this.vesselMats.forEach((m) => {
+      m.uniforms.uTime.value = this.st.fin > 0.5 ? this.time * 0.8 : beatK;
+      m.uniforms.uGlow.value = 0.08 + fin * 0.9;
+    });
+    // 피 한 방울은 멀리서도 보이게 크기를 거리에 맞춘다
+    if (this.drop.visible) {
+      const sz = Math.max(3.2, dist * 0.045);
+      this.drop.scale.setScalar(sz);
+      this.dropCore.scale.setScalar(Math.max(1, dist * 0.006));
+    }
+    this.parts.visible = dist < 140;
+    this.bloom.strength = this.st.fin > 0.5 ? 0.55 : 0.35;
+    this.camera.updateMatrixWorld();
+    this.drawLabels();
+    this.composer.render();
+  }
+
+  info() {
+    return { ...this.st, p: this.p(), beatT: this.beatT(), phase: this.phase(), hud: this.hud(), sample: this.sample() };
+  }
+}

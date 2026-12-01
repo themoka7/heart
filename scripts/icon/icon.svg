@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#050608"/>
+  <!-- 굵은 흰 도형: 칩 (네모와 둘레의 다리) -->
+  <rect x="282" y="250" width="380" height="380" rx="34" fill="none" stroke="#fafafa" stroke-width="58"/>
+  <g stroke="#fafafa" stroke-width="34" stroke-linecap="round">
+    <line x1="372" y1="250" x2="372" y2="170"/><line x1="472" y1="250" x2="472" y2="170"/><line x1="572" y1="250" x2="572" y2="170"/>
+    <line x1="372" y1="630" x2="372" y2="710"/><line x1="472" y1="630" x2="472" y2="710"/><line x1="572" y1="630" x2="572" y2="710"/>
+    <line x1="282" y1="340" x2="202" y2="340"/><line x1="282" y1="440" x2="202" y2="440"/><line x1="282" y1="540" x2="202" y2="540"/>
+    <line x1="662" y1="340" x2="742" y2="340"/><line x1="662" y1="440" x2="742" y2="440"/><line x1="662" y1="540" x2="742" y2="540"/>
+  </g>
+  <!-- 흐린 보조: 웨이퍼 -->
+  <circle cx="472" cy="440" r="330" fill="none" stroke="#fafafa" stroke-width="10" opacity=".3"/>
+  <!-- 점선 하나: 위에서 내려오는 빛 -->
+  <line x1="820" y1="130" x2="560" y2="370" stroke="#fafafa" stroke-width="16" stroke-dasharray="1 40" stroke-linecap="round"/>
+  <!-- 빛나는 점 하나: 트랜지스터 -->
+  <circle cx="472" cy="440" r="70" fill="#fafafa" opacity=".16"/>
+  <circle cx="472" cy="440" r="36" fill="#fafafa"/>
+  <!-- 축 막대 -->
+  <line x1="262" y1="884" x2="762" y2="884" stroke="#fafafa" stroke-width="16" stroke-linecap="round" opacity=".32"/>
+  <line x1="262" y1="884" x2="560" y2="884" stroke="#fafafa" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="560" cy="884" r="22" fill="#fafafa"/>
+</svg>

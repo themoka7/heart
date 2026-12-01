@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#050608"/>
+  <!-- 흐린 보조: 피가 도는 한 바퀴 -->
+  <circle cx="512" cy="450" r="330" fill="none" stroke="#fafafa" stroke-width="10" opacity=".3"/>
+  <!-- 굵은 흰 도형: 심장 -->
+  <path d="M512 660 C 345 545, 262 450, 290 352 C 318 262, 440 238, 512 326 C 584 238, 706 262, 734 352 C 762 450, 679 545, 512 660 Z" fill="none" stroke="#fafafa" stroke-width="58" stroke-linejoin="round"/>
+  <!-- 점선 하나: 심장에서 나가는 피의 길 -->
+  <path d="M600 262 Q 780 150 836 400" fill="none" stroke="#fafafa" stroke-width="16" stroke-dasharray="1 40" stroke-linecap="round"/>
+  <!-- 빛나는 점 하나: 피 한 방울 -->
+  <circle cx="842" cy="450" r="70" fill="#fafafa" opacity=".16"/>
+  <circle cx="842" cy="450" r="36" fill="#fafafa"/>
+  <!-- 축 막대 -->
+  <line x1="262" y1="884" x2="762" y2="884" stroke="#fafafa" stroke-width="16" stroke-linecap="round" opacity=".32"/>
+  <line x1="262" y1="884" x2="430" y2="884" stroke="#fafafa" stroke-width="16" stroke-linecap="round"/>
+  <circle cx="430" cy="884" r="22" fill="#fafafa"/>
+</svg>

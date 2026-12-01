@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <!-- 방문 통계: Google Analytics — 시리즈 전체 G-TBYJ6JBLYF (작품별 ID 는 받으면 추가, 스킬 series-web-doc 4절) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-TBYJ6JBLYF"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      if (/^(localhost|127\.|192\.168\.)/.test(location.hostname)) {
+        window['ga-disable-G-TBYJ6JBLYF'] = true;
+      }
+      function gtag() { dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-TBYJ6JBLYF', { content_group: 'heart' });
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>심장이 뛰는 1초 | 심장 박동과 피의 여행</title>
+    <meta name="description" content="주먹만 한 펌프가 하루 약 10만 번 뜁니다. 한 번 뛰는 1초 안에 위쪽 방과 아래쪽 방이 차례로 짜고 문이 닫히는 순간을 슬로모션으로, 피 한 방울이 폐와 온몸을 한 바퀴 도는 약 1분을 3D로 따라가는 웹 다큐멘터리. 압력과 부피는 교과서 모형으로 직접 계산했습니다." />
+    <link rel="canonical" href="https://heart.seeplore.com/" />
+    <link rel="alternate" hreflang="ko" href="https://heart.seeplore.com/" />
+    <link rel="alternate" hreflang="en" href="https://heart.seeplore.com/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://heart.seeplore.com/" />
+    <script type="application/ld+json">
+      { "@context": "https://schema.org", "@type": "WebApplication", "name": "심장이 뛰는 1초", "url": "https://heart.seeplore.com/", "description": "주먹만 한 펌프가 하루 약 10만 번 뜁니다. 한 번 뛰는 1초 안에 위쪽 방과 아래쪽 방이 차례로 짜고 문이 닫히는 순간을 슬로모션으로, 피 한 방울이 폐와 온몸을 한 바퀴 도는 약 1분을 3D로 따라가는 웹 다큐멘터리. 압력과 부피는 교과서 모형으로 직접 계산했습니다.", "inLanguage": "ko", "applicationCategory": "EducationalApplication", "operatingSystem": "Web", "isAccessibleForFree": true, "image": "https://heart.seeplore.com/og-image.jpg" }
+    </script>
+    <meta property="og:site_name" content="심장이 뛰는 1초" />
+    <meta property="og:url" content="https://heart.seeplore.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="심장이 뛰는 1초" />
+    <meta property="og:description" content="하루 약 10만 번 뛰는 펌프 — 심장 박동 1초를 슬로모션으로, 피 한 방울의 한 바퀴를 직접 계산한 3D로 · 음성 해설" />
+    <meta property="og:image" content="https://heart.seeplore.com/og-image.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="심장이 뛰는 1초" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="view" class="view"></div>
+
+      <header class="hud">
+        <div class="hud-main" aria-live="polite">
+          <span id="hud-step"></span>
+          <small id="hud-sub"></small>
+          <small id="hud-env" class="hud-env"></small>
+        </div>
+        <button id="menu-btn" class="icon-btn" type="button" aria-label="목차">☰</button>
+      </header>
+
+            <div id="time-gap" class="time-gap" aria-hidden="true"></div>
+      <div id="callout" class="callout" hidden role="status"></div>
+      <div id="panel" class="panel" hidden></div>
+      <div id="finale-lines" class="finale-lines" hidden aria-live="polite"></div>
+      <div id="err" class="err" hidden></div>
+      <div id="shorts-hint" class="shorts-hint" hidden></div>
+      <div id="shorts-end" class="shorts-end" hidden></div>
+
+      <section id="card" class="card" hidden aria-live="polite"></section>
+      
+      <footer class="dock">
+        <button id="prev-btn" class="icon-btn" type="button" aria-label="이전 장면">‹</button>
+        <button id="play-btn" class="icon-btn play" type="button" aria-label="재생">▶</button>
+        <button id="next-btn" class="icon-btn" type="button" aria-label="다음 장면">›</button>
+        <div id="scrub" class="scrub" role="slider" tabindex="0" aria-label="장면"></div>
+      </footer>
+
+      <div id="title-card" class="title-card" hidden></div>
+
+      <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+      <aside id="sheet" class="sheet" hidden aria-label="목차">
+        <div class="sheet-head">
+          <strong>목차</strong>
+          <button id="sheet-close" class="icon-btn" type="button" aria-label="닫기">✕</button>
+        </div>
+        <p class="sheet-note" id="sheet-note">심장의 압력 · 부피 · 판막이 열리고 닫히는 때는 교과서의 '시간에 따라 굳기가 바뀌는 방' 모형으로 직접 계산한 값입니다(건강한 어른이 쉴 때 기준, 사람마다 다릅니다). 심장과 몸의 모양 · 크기 비율은 개략이고, 파랑은 산소가 적은 피를 구분하려고 칠한 색입니다. 피 한 방울의 한 바퀴 약 1분은 어림값입니다. 건강 상태를 진단하는 데 쓰지 마세요.</p>
+        <nav id="toc" class="toc"></nav>
+        <div class="sheet-foot">
+          <button id="doc-btn" class="sheet-doc" type="button">🎧 다큐멘터리 모드 <small>지금 장면부터 음성·자막으로 끝까지</small></button>
+          <a class="sheet-read" href="/learn/">목차를 글로 읽기 →</a>
+                    <div class="sheet-series"><p>시리즈의 다른 작품</p><div id="series-sheet"></div></div>
+        </div>
+      </aside>
+    </div>
+    <noscript>
+      <h1>심장이 뛰는 1초</h1>
+      <p>주먹만 한 펌프가 하루 약 10만 번 뜁니다. 한 번 뛰는 1초 안에 위쪽 방과 아래쪽 방이 차례로 짜고 문이 닫히는 순간을 슬로모션으로, 피 한 방울이 폐와 온몸을 한 바퀴 도는 약 1분을 3D로 따라가는 웹 다큐멘터리. 압력과 부피는 교과서 모형으로 직접 계산했습니다. 3D 화면을 보려면 자바스크립트를 켜 주세요.</p>
+      <p><a href="/learn/">목차를 글로 읽기</a></p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <!-- Google Analytics: seeplore series G-TBYJ6JBLYF -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-TBYJ6JBLYF"></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      if (/^(localhost|127\.|192\.168\.)/.test(location.hostname)) {
+        window['ga-disable-G-TBYJ6JBLYF'] = true;
+      }
+      function gtag() { dataLayer.push(arguments); }
+      gtag('js', new Date());
+      gtag('config', 'G-TBYJ6JBLYF', { content_group: 'heart-en' });
+    </script>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>One Second of a Heartbeat | The Heart and a Journey of Blood</title>
+    <meta name="description" content="A fist-sized pump beats about 100,000 times a day. Watch the top and bottom rooms of the heart squeeze in turn and the doors snap shut in one slowed-down second, then follow a drop of blood once around the lungs and body in about a minute, in 3D. Pressures and volumes are calculated with a textbook model." />
+    <link rel="canonical" href="https://heart.seeplore.com/en/" />
+    <link rel="alternate" hreflang="ko" href="https://heart.seeplore.com/" />
+    <link rel="alternate" hreflang="en" href="https://heart.seeplore.com/en/" />
+    <link rel="alternate" hreflang="x-default" href="https://heart.seeplore.com/" />
+    <script type="application/ld+json">
+      { "@context": "https://schema.org", "@type": "WebApplication", "name": "One Second of a Heartbeat", "url": "https://heart.seeplore.com/en/", "description": "A fist-sized pump beats about 100,000 times a day. Watch the top and bottom rooms of the heart squeeze in turn and the doors snap shut in one slowed-down second, then follow a drop of blood once around the lungs and body in about a minute, in 3D. Pressures and volumes are calculated with a textbook model.", "inLanguage": "en", "applicationCategory": "EducationalApplication", "operatingSystem": "Web", "isAccessibleForFree": true, "image": "https://heart.seeplore.com/og-image-en.jpg" }
+    </script>
+    <meta property="og:site_name" content="One Second of a Heartbeat" />
+    <meta property="og:url" content="https://heart.seeplore.com/en/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="One Second of a Heartbeat" />
+    <meta property="og:description" content="A pump that beats about 100,000 times a day — one heartbeat in slow motion and a drop of blood once around the body, calculated in 3D · narrated" />
+    <meta property="og:image" content="https://heart.seeplore.com/og-image-en.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:locale" content="en_US" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/en/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="One Second of a Heartbeat" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="view" class="view"></div>
+
+      <header class="hud">
+        <div class="hud-main" aria-live="polite">
+          <span id="hud-step"></span>
+          <small id="hud-sub"></small>
+          <small id="hud-env" class="hud-env"></small>
+        </div>
+        <button id="menu-btn" class="icon-btn" type="button" aria-label="Contents">☰</button>
+      </header>
+
+            <div id="time-gap" class="time-gap" aria-hidden="true"></div>
+      <div id="callout" class="callout" hidden role="status"></div>
+      <div id="panel" class="panel" hidden></div>
+      <div id="finale-lines" class="finale-lines" hidden aria-live="polite"></div>
+      <div id="err" class="err" hidden></div>
+      <div id="shorts-hint" class="shorts-hint" hidden></div>
+      <div id="shorts-end" class="shorts-end" hidden></div>
+
+      <section id="card" class="card" hidden aria-live="polite"></section>
+      
+      <footer class="dock">
+        <button id="prev-btn" class="icon-btn" type="button" aria-label="Previous scene">‹</button>
+        <button id="play-btn" class="icon-btn play" type="button" aria-label="Play">▶</button>
+        <button id="next-btn" class="icon-btn" type="button" aria-label="Next scene">›</button>
+        <div id="scrub" class="scrub" role="slider" tabindex="0" aria-label="Scene"></div>
+      </footer>
+
+      <div id="title-card" class="title-card" hidden></div>
+
+      <div id="sheet-backdrop" class="sheet-backdrop" hidden></div>
+      <aside id="sheet" class="sheet" hidden aria-label="Contents">
+        <div class="sheet-head">
+          <strong>Contents</strong>
+          <button id="sheet-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p class="sheet-note" id="sheet-note">Heart pressures, volumes and the moments the valves open and close are calculated with the textbook “room whose stiffness changes over time” model (a healthy adult at rest; everyone is different). Shapes and proportions of the heart and body are rough, and blue is just a color for blood low in oxygen. “About a minute per lap” is a rough figure. Do not use this to judge anyone’s health.</p>
+        <nav id="toc" class="toc"></nav>
+        <div class="sheet-foot">
+          <button id="doc-btn" class="sheet-doc" type="button">🎧 Documentary mode <small>Narration and subtitles from this scene to the end</small></button>
+          <a class="sheet-read" href="/en/learn/">Read the contents as text →</a>
+                    
+        </div>
+      </aside>
+    </div>
+    <noscript>
+      <h1>One Second of a Heartbeat</h1>
+      <p>A fist-sized pump beats about 100,000 times a day. Watch the top and bottom rooms of the heart squeeze in turn and the doors snap shut in one slowed-down second, then follow a drop of blood once around the lungs and body in about a minute, in 3D. Pressures and volumes are calculated with a textbook model. Turn on JavaScript to see the 3D view.</p>
+      <p><a href="/en/learn/">Read the contents as text</a></p>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
