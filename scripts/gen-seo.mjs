@@ -157,8 +157,8 @@ function build1(lang) {
 <a class="cta" href="${app}">${en ? 'Open the 3D documentary' : '3D 다큐멘터리로 보기'}</a>
 ${groups}
 <p class="note">${en
-      ? 'Heart pressures, volumes and valve timing are calculated with a textbook model (a healthy adult at rest; everyone is different). Shapes and proportions are rough, and blue is just a color for blood low in oxygen. Do not use this to judge anyone’s health. Heart 3D model: “Realistic Human Heart” by neshallads (Sketchfab, CC BY 4.0).'
-      : '심장의 압력 · 부피 · 판막이 열리고 닫히는 때는 교과서 모형으로 계산한 값입니다(건강한 어른이 쉴 때 기준, 사람마다 다릅니다). 모양과 크기 비율은 개략이고, 파랑은 산소가 적은 피를 구분하려고 칠한 색입니다. 건강 상태를 진단하는 데 쓰지 마세요. 심장 3D 모델: “Realistic Human Heart”(neshallads, Sketchfab, CC BY 4.0).'}</p>`,
+      ? 'Heart pressures, volumes and valve timing are calculated with a textbook model (a healthy adult at rest; everyone is different). Shapes and proportions are rough, and blue is just a color for blood low in oxygen. Do not use this to judge anyone’s health. Heart 3D model: “Realistic Human Heart” by neshallads (Sketchfab, CC BY 4.0). Chest bones and vessels: “3D Human Thorax: Blood volume, skeleton, kidneys” by Advanced Visualization Lab, Indiana University (Sketchfab, CC BY 4.0).'
+      : '심장의 압력 · 부피 · 판막이 열리고 닫히는 때는 교과서 모형으로 계산한 값입니다(건강한 어른이 쉴 때 기준, 사람마다 다릅니다). 모양과 크기 비율은 개략이고, 파랑은 산소가 적은 피를 구분하려고 칠한 색입니다. 건강 상태를 진단하는 데 쓰지 마세요. 심장 3D 모델: “Realistic Human Heart”(neshallads, Sketchfab, CC BY 4.0). 가슴 뼈 · 혈관: “3D Human Thorax: Blood volume, skeleton, kidneys”(Advanced Visualization Lab, Indiana University, Sketchfab, CC BY 4.0).'}</p>`,
   }));
   if (!en) pairs.push(['/learn/', '/en/learn/']);
 

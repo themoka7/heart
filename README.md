@@ -50,4 +50,6 @@ npm run icons      # 아이콘 · 공유 이미지 (Playwright 필요)
 |---|---|---|---|---|
 | `public/models/heart.glb` | [Realistic Human Heart](https://sketchfab.com/3d-models/realistic-human-heart-3f8072336ce94d18b3d0d055a1ece089) | neshallads | CC BY 4.0 | 텍스처 줄임(색 1024 px · 나머지 512 px), 양자화 — `node scripts/prepare-heart.mjs` (원본 `assets-src/realistic_human_heart.glb`). 화면에서 계산한 부피에 맞춰 심실 · 심방 부분을 오므리는 변형(정점 셰이더) |
 
+| `public/models/thorax.glb` | [3D Human Thorax: Blood volume, skeleton, kidneys](https://sketchfab.com/3d-models/3d-human-thorax-blood-volume-skeleton-kidneys-0623203b23644fb29279ded83b540cbf) | Advanced Visualization Lab, Indiana University | CC BY 4.0 | 정점 색으로 뼈(흰색) · 피(빨강)를 나눔, 한쪽 팔과 어깨 바깥 · 심장 덩어리를 잘라 냄, 130만 → 약 6.7만 정점으로 줄임(meshopt), 양자화 — `node scripts/prepare-thorax.mjs` (원본 75 MB 는 커밋하지 않음 — `.gitignore`) |
+
 겉모양 하나뿐인 모델이라 속(방 넷 · 판막 넷 · 전기 신호 · 피 알갱이)은 코드로 만들어 그 안에 넣었다(`xray` 값으로 겉을 반투명하게).

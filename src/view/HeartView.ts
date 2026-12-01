@@ -88,8 +88,8 @@ const AV = V(-0.6, 0.75, 0.4);
 const APEX = V(2.2, -4.5, 0.6);
 
 // ---- 몸 (심장 가운데 = 원점, 키 약 175 cm: 발 −128, 머리 꼭대기 +47) ----
-const LUNG_L = V(11, 3, -1.5);
-const LUNG_R = V(-11, 3, -1.5);
+const LUNG_L = V(10, 3, -3);
+const LUNG_R = V(-12.5, 3, -3);
 const LUNG_SIZE = V(6.5, 12, 7.5);
 const FOOT_CAP = V(9.5, -120, 3);
 
@@ -189,6 +189,9 @@ export class HeartView {
   private modelMats: THREE.MeshStandardMaterial[] = [];
   private modelU = { uBase: { value: new THREE.Vector3() }, uAxis: { value: new THREE.Vector3(0, -1, 0) }, uLen: { value: 1 }, uSR: { value: 1 }, uSL: { value: 1 }, uFA: { value: 1 }, uAC: { value: new THREE.Vector3() } };
   private modelReady = false;
+  /** 실제 가슴 CT (뼈 · 혈관) — "3D Human Thorax: Blood volume, skeleton, kidneys" (Advanced Visualization Lab, Indiana University, Sketchfab, CC BY 4.0) */
+  private thorax = new THREE.Group();
+  private thoraxMats: THREE.MeshStandardMaterial[] = [];
   /** 지금 보이는 '속 보기' 정도 (장면 값 xray 로 부드럽게 따라간다) */
   private xrayK = 1;
   private interior: THREE.Object3D[] = [];
@@ -260,6 +263,7 @@ export class HeartView {
     this.buildHeart();
     this.loadModel();
     this.buildBody();
+    this.loadThorax();
     this.buildParticles();
     this.buildDrop();
     this.scene.add(this.heartG, this.bodyG);
@@ -303,11 +307,11 @@ export class HeartView {
   /** 혈관: 빛 + 가장자리 밝게 + 맥박 띠(피날레) — 셰이더 규칙: pow 없음, 색은 max(c, 0.) */
   private vesselMat(color: THREE.Color, len: number, dir: number, alpha = 1) {
     const m = new THREE.ShaderMaterial({
-      uniforms: { uC: { value: color.clone() }, uTime: { value: 0 }, uGlow: { value: 0 }, uLen: { value: len }, uDir: { value: dir }, uA: { value: alpha } },
-      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
-        void main(){ vUv = uv; vN = normalMatrix * normal; vec4 mv = modelViewMatrix * vec4(position, 1.); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform vec3 uC; uniform float uTime; uniform float uGlow; uniform float uLen; uniform float uDir; uniform float uA;
-        varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      uniforms: { uC: { value: color.clone() }, uTime: { value: 0 }, uGlow: { value: 0 }, uLen: { value: len }, uDir: { value: dir }, uA: { value: alpha }, uBandA: { value: 1 } },
+      vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vWy;
+        void main(){ vUv = uv; vN = normalMatrix * normal; vWy = (modelMatrix * vec4(position, 1.)).y; vec4 mv = modelViewMatrix * vec4(position, 1.); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform vec3 uC; uniform float uTime; uniform float uGlow; uniform float uLen; uniform float uDir; uniform float uA; uniform float uBandA;
+        varying vec2 vUv; varying vec3 vN; varying vec3 vV; varying float vWy;
         void main(){
           vec3 n = normalize(vN + vec3(0., 0., 1e-4)); vec3 v = normalize(vV + vec3(0., 0., 1e-4));
           float lam = 0.38 + 0.62 * max(dot(n, normalize(vec3(0.35, 0.75, 0.55))), 0.);
@@ -316,7 +320,9 @@ export class HeartView {
           float ph = fract(d / 60. - uTime);
           float w = (ph - 0.5) * 12.; float wave = 1. / (1. + w * w);
           vec3 col = uC * lam + uC * rim * 0.45 + uC * wave * uGlow * 2.2 + vec3(1.) * wave * uGlow * 0.25;
-          gl_FragColor = vec4(max(col, 0.), uA);
+          // 가슴 CT 가 보이는 동안: 가슴 높이(아래 −28 ~ 위 +17 cm)의 그림 혈관은 흐리게 (실제 혈관과 겹치지 않게)
+          float band = smoothstep(-31., -26., vWy) * (1. - smoothstep(15., 19., vWy));
+          gl_FragColor = vec4(max(col, 0.), uA * mix(1., uBandA, band));
         }`,
       transparent: true,
       depthWrite: alpha >= 1,
@@ -527,6 +533,45 @@ export class HeartView {
         this.needSync = true;
       })
       .catch((e) => console.warn('[heart] 모델을 불러오지 못함', e));
+  }
+
+  /** 가슴 CT 배치: 원본 단위 → cm (갈비뼈 폭 약 112 단위 ≈ 30 cm), 잘라 낸 심장 자리(prepare-thorax 의 HEART)를 원점 근처에 */
+  static THORAX_K = 0.27;
+  static THORAX_AT = new THREE.Vector3(28, 110, 46);
+  static THORAX_SHIFT = new THREE.Vector3(1.8, 0, 0);
+
+  private loadThorax() {
+    this.thorax.visible = false;
+    this.bodyG.add(this.thorax);
+    new GLTFLoader()
+      .loadAsync('/models/thorax.glb')
+      .then((g) => {
+        const root = g.scene;
+        root.scale.setScalar(HeartView.THORAX_K);
+        root.position.copy(HeartView.THORAX_AT).multiplyScalar(-HeartView.THORAX_K).add(HeartView.THORAX_SHIFT);
+        root.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const bone = mesh.name === 'bone' || (mesh.material as THREE.Material).name === 'bone';
+          const m = new THREE.MeshStandardMaterial({
+            color: bone ? '#e8e1d6' : '#c8222a',
+            roughness: bone ? 0.55 : 0.4,
+            metalness: 0,
+            emissive: bone ? '#000000' : '#5a0508',
+            emissiveIntensity: bone ? 0 : 0.35,
+            transparent: true,
+            opacity: 1,
+            depthWrite: !bone,
+          });
+          m.name = bone ? 'bone' : 'blood';
+          mesh.material = m;
+          mesh.renderOrder = bone ? 8 : 4;
+          this.thoraxMats.push(m);
+        });
+        this.thorax.add(root);
+        this.thorax.visible = true;
+      })
+      .catch((e) => console.warn('[heart] 가슴 모델을 불러오지 못함', e));
   }
 
   // =====================================================================
@@ -974,8 +1019,8 @@ export class HeartView {
     this.label('lungR', T.lLung, mid ? LUNG_R.clone().add(V(-3, 9, 0)) : null, 'lbl-tag');
     this.label('lungL', T.lLung, mid ? LUNG_L.clone().add(V(3, 9, 0)) : null, 'lbl-tag');
     this.label('heart', T.lHeart, mid || far || (heart && this.xrayK < 0.5) ? V(heart ? 5.5 : 4, heart ? 4.5 : 2, 2) : null, 'lbl-tag on');
-    this.label('artery', T.lArtery, far ? V(10, -75, 0) : null, 'lbl-tag');
-    this.label('vein', T.lVein, far ? V(-13, -75, 0) : null, 'lbl-tag');
+    this.label('artery', T.lArtery, far ? V(17, -62, 0) : null, 'lbl-tag');
+    this.label('vein', T.lVein, far ? V(-19, -95, 0) : null, 'lbl-tag');
     if (this.st.flow > 0.5) {
       const d = this.dropAt(this.p());
       this.label('drop', T.lDrop, d.pos.clone().add(V(0, Math.max(1.2, dist * 0.03), 0)), 'lbl-tag on');
@@ -1076,6 +1121,14 @@ export class HeartView {
       m.uniforms.uA.value = nearA;
       m.depthWrite = nearA > 0.97;
     });
+    // 가슴 CT: 심장 가까이(갈비뼈가 심장을 가림)에서는 숨기고, 물러나면 나타난다. 뼈는 반투명
+    const thA = this.thoraxMats.length ? sstep(40, 75, dist) : 0;
+    this.thorax.visible = thA > 0.01;
+    this.thoraxMats.forEach((m) => {
+      m.opacity = m.name === 'bone' ? thA * 0.42 : thA;
+      m.depthWrite = m.name !== 'bone' && thA > 0.97;
+    });
+    [...this.bodyVesselMats, ...this.nearVesselMats].forEach((m) => (m.uniforms.uBandA.value = 1 - 0.85 * thA));
     const vesA = 0.1 + 0.9 * sstep(40, 110, dist);
     this.bodyVesselMats.forEach((m) => {
       m.uniforms.uA.value = vesA;

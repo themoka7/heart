@@ -74,7 +74,7 @@ export const EN_TOPICS: Record<string, EnTopic> = {
       title: 'A drop of blood goes once around',
       body: 'The glowing dot is one drop of blood. It leaves the right side of the heart, and after a trip through the lungs it turns from blue to red. It has picked up oxygen. Then the left side of the heart pushes it out to the whole body, and when it drops off its oxygen in the toes, it turns blue again and comes back. One lap takes about a minute.',
       why: 'The lungs are where blood picks up oxygen, and the body’s cells are where oxygen gets used. So blood has to take turns visiting the lungs and the rest of the body. The heart is really two pumps side by side: the right one sends blood to the lungs, the left one to the whole body.',
-      after: 'Blue is just a color to tell them apart. In real life, blood low in oxygen is dark red too. “About a minute per lap” is a rough figure: a short trip to the head and a long trip to the toes take different times. This view roughly draws the long trip to the toes.',
+      after: 'Blue is just a color to tell them apart. In real life, blood low in oxygen is dark red too. “About a minute per lap” is a rough figure: a short trip to the head and a long trip to the toes take different times. This view roughly draws the long trip to the toes. The bones and blood vessels of the chest come from a CT scan of a real person; the blood contains a dye that makes vessels show up, so arteries and veins both look red there.',
     }],
   },
   finale: {
