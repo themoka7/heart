@@ -104,6 +104,11 @@ export class DocPlayer {
     }
   }
 
+  /** 쿵 · 탁 (화면에서 문이 닫히는 순간) */
+  thump(kind: 'lub' | 'dub') {
+    if (this.active && this.clock && !this.clock.paused) this.sound.thump(kind);
+  }
+
   get active() {
     return this.idx >= 0;
   }
@@ -178,6 +183,7 @@ export class DocPlayer {
     view.stop();
     this.startPose = view.currentPose();
     this.from = view.get();
+    view.setShot(step.scene.shot ?? null, step.scene.cam);
     const moves = step.scene.moves ?? [];
     this.poses = { scene: view.pose(step.scene.cam), wide: view.pose('wide'), to: view.pose(moves[0]?.to ?? step.scene.cam) };
     moves.forEach((m, j) => (this.poses![`m${j}`] = view.pose(m.to)));
@@ -285,10 +291,12 @@ export class DocPlayer {
     const cameras: ResolvedScene['cameras'] = [];
     let ramp: ResolvedScene['ramp'] | null = null;
     const silences: number[] = [];
+    const hushes: number[] = [];
     for (const c of doc.cues) {
       const t = at(c.at);
       if ('camera' in c) cameras.push({ at: t, dur: c.dur ?? 2, target: c.camera });
       else if ('silence' in c) silences.push(t);
+      else if ('hush' in c) hushes.push(t);
       else ramp = { at: t, dur: c.dur ?? 3 };
     }
     cameras.sort((a, b) => a.at - b.at);
@@ -304,7 +312,7 @@ export class DocPlayer {
       (step.scene.moves ?? []).forEach((m, j) => cameras.push({ at: ramp!.at + m.at * span, dur: Math.max(1, m.dur * span), target: `m${j}` }));
       cameras.sort((a, b) => a.at - b.at);
     }
-    return { key, sentences, marks, duration, audio, cameras, ramp, silences };
+    return { key, sentences, marks, duration, audio, cameras, ramp, silences, hushes };
   }
 
   // ===================================================================
@@ -347,7 +355,13 @@ export class DocPlayer {
     void k;
     if (diving) { /* 앞 무대 그대로 */ }
     // (이 작품은 장면 사이에 축을 이어 붙이지 않는다 — 박동 시간을 되감으면 심장이 수십 번 빠르게 뛰어 보인다)
-    else view.set({ ...A, t: simT });
+    // 실제 빠르기 장면(keep)은 처음부터 실제 빠르기로 뛴다 — 어둠 속 첫 문장 동안에도 박동(쿵 · 탁)이 들리게
+    // 어둠에서 시작하는 장면(dark)은 소개가 끝나면(ramp) 5초 동안 불이 켜진다
+    else {
+      const t = step.scene.keep ? tt * step.scene.rate : simT;
+      const lit = step.scene.dark ? ease(clamp01((tt - sc.ramp.at) / 5)) : 1;
+      view.set({ ...A, t, lit });
+    }
 
     // 위쪽 HUD
     const [big, small] = this.host.hud();
@@ -360,7 +374,8 @@ export class DocPlayer {
       if (c.at <= tt) ci = j;
     });
     if (!diving && ci >= 0 && this.startPose) {
-      const poseOf = (tg: CameraTarget) => this.poses![tg];
+      // 'scene' = 장면의 구도 — 움직이는 구도면 지금 순간의 자리
+      const poseOf = (tg: CameraTarget) => (tg === 'scene' ? view.scenePose() : this.poses![tg]);
       const from = ci === 0 ? this.startPose : poseOf(sc.cameras[ci - 1].target);
       const to = poseOf(sc.cameras[ci].target);
       view.setPoseBetween(from, to, ease(clamp01((tt - sc.cameras[ci].at) / sc.cameras[ci].dur)));

@@ -79,7 +79,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Heart'), enwiki('Stroke volume')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 0, cam: 'heartFront',
+        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 0, cam: 'heartFront', shot: 'reveal', dark: true,
         title: '주먹만 한 펌프',
         body: `가슴 한가운데에서 심장이 뛰고 있습니다. 크기는 자기 주먹만 하고, 무게는 약 ${NUM.HEART_G} g입니다. 지금은 1분에 ${NUM.HR}번, 실제 빠르기로 뜁니다. 한 번 뛸 때마다 피를 약 ${NUM.SV} mL씩 밀어냅니다.`,
         why: '몸의 세포는 피가 실어 오는 산소와 영양분이 있어야 살 수 있습니다. 그래서 피는 잠시도 멈추지 않고 돌아야 합니다. 심장은 그 피를 밀어 보내는 펌프입니다.',
@@ -98,7 +98,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Heart chamber'), enwiki('Ventricle (heart)')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 1, cam: 'heartFront',
+        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 1, cam: 'heartFront', shot: 'orbit',
         title: '속에는 방이 네 개',
         body: '겉을 투명하게 하면 속이 보입니다. 위쪽에 작은 방 두 개, 아래쪽에 큰 방 두 개가 있습니다. 위쪽 방(심방)은 돌아온 피를 받고, 아래쪽 방(심실)은 피를 밀어 내보냅니다. 파란 쪽이 오른쪽, 빨간 쪽이 왼쪽입니다.',
         why: '오른쪽과 왼쪽은 몸 주인을 기준으로 정합니다. 그래서 마주 보는 화면에서는 오른쪽 심장이 왼쪽에 보입니다. 거울 앞에서 오른손을 들면 거울 속에서는 왼쪽에 보이는 것과 같습니다.',
@@ -114,7 +114,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Heart valve')],
     scenes: [
       {
-        stage: 'body', ...beat(0, REST.T, 8), loop: true, xray: 1, cam: 'valves',
+        stage: 'body', ...beat(0, REST.T, 8), loop: true, xray: 1, cam: 'valves', shot: 'doors',
         title: '문 네 개',
         body: '방과 방 사이, 방과 혈관 사이에 문이 모두 네 개 있습니다. 위쪽 방에서 아래쪽 방으로 들어가는 문 두 개, 아래쪽 방에서 혈관으로 나가는 문 두 개입니다. 하얀 날개가 열렸다 닫혔다 하는 것을 보세요. 8배 느리게 보고 있습니다.',
         why: '문은 피가 미는 쪽으로만 열리고, 거꾸로 밀면 꽉 닫힙니다. 한쪽에서만 밀어 열 수 있는 방문을 떠올리면 됩니다. 그래서 피는 늘 한 방향으로만 흐릅니다.',
@@ -130,7 +130,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Electrical conduction system of the heart')],
     scenes: [
       {
-        stage: 'body', ...beat(0, 0.32, 30), loop: true, xray: 1, cam: 'signal',
+        stage: 'body', ...beat(0, 0.32, 30), loop: true, xray: 1, cam: 'signal', shot: 'signal',
         title: '짜기 전에 전기 신호부터',
         body: '노란 빛이 전기 신호입니다. 오른쪽 위쪽 방 꼭대기에서 출발해 위쪽 방에 퍼지고, 가운데에서 잠깐 기다렸다가, 아래쪽 방으로 내려갑니다. 신호를 받은 곳이 차례로 짭니다. 30배 느리게 보고 있습니다.',
         why: '가운데에서 잠깐 기다리는 덕분에, 위쪽 방이 피를 다 넘긴 뒤에 아래쪽 방이 짭니다. 순서가 뒤바뀌면 피가 제대로 넘어가지 않습니다.',
@@ -149,7 +149,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Cardiac cycle'), enwiki('Wiggers diagram')],
     scenes: [
       {
-        stage: 'body', ...beat(0, REST.pr, NUM.SLOW), xray: 1, cam: 'heartFront', panel: 'chart',
+        stage: 'body', ...beat(0, REST.pr, NUM.SLOW), xray: 1, cam: 'heartFront', shot: 'push', panel: 'chart',
         title: '① 위쪽 방이 짠다',
         body: `여기서부터는 한 번 뛰는 ${NUM.BEAT_SEC}초를 단계별로 ${NUM.SLOW}배 느리게 봅니다. 먼저 위쪽 방이 짜서, 남아 있던 피를 아래쪽 방으로 마저 밀어 넣습니다. 아래쪽 방은 이미 대부분 차 있어서 조금 더 부풀 뿐입니다. 위 그래프의 하얀 선이 지금 순간입니다.`,
         why: '아래쪽 방은 위쪽 방이 짜기 전에도, 열린 문으로 피가 저절로 흘러 들어와 대부분 찹니다. 위쪽 방이 짜는 것은 마지막에 한 번 더 채우는 일입니다.',
@@ -166,7 +166,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Heart sounds'), enwiki('Isovolumetric contraction')],
     scenes: [
       {
-        stage: 'body', ...beat(REST.pr, E.avOpen, 40), xray: 1, cam: 'valves', panel: 'chart',
+        stage: 'body', ...beat(REST.pr, E.avOpen, 40), xray: 1, cam: 'valves', shot: 'lub', panel: 'chart',
         title: '② 쿵 — 들어가는 문이 닫힌다',
         body: '신호를 받은 아래쪽 방이 짜기 시작하면, 안쪽 압력이 위쪽 방보다 높아져 들어가는 문이 닫힙니다. 이것이 첫 번째 소리 "쿵"입니다. 잠깐 동안은 나가는 문도 닫혀 있어서, 방은 피를 꽉 쥔 채 힘만 모읍니다. 40배 느리게 보고 있습니다.',
         why: '나가는 문은 방 안 압력이 혈관보다 높아져야 열립니다. 그래서 그 높이까지 압력이 오르는 동안, 짧게 힘을 모으는 시간이 있습니다.',
@@ -182,7 +182,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Ejection fraction'), enwiki('Windkessel effect')],
     scenes: [
       {
-        stage: 'body', ...beat(E.avOpen, E.avClose, NUM.SLOW), xray: 1, cam: 'heartFront', panel: 'chart',
+        stage: 'body', ...beat(E.avOpen, E.avClose, NUM.SLOW), xray: 1, cam: 'heartFront', shot: 'tilt', panel: 'chart',
         title: '③ 나가는 문이 열리고, 피가 나간다',
         body: `아래쪽 방의 압력이 혈관보다 높아지는 순간 나가는 문이 열리고 피가 힘차게 나갑니다. 오른쪽은 폐로, 왼쪽은 온몸으로 보냅니다. 약 ${NUM.EJECT}초 동안 약 ${NUM.SV} mL가 나갑니다. 왼쪽 아래 방의 압력은 약 ${NUM.SYS}까지 오릅니다.`,
         why: '대동맥은 고무처럼 늘어나서, 한꺼번에 들어온 피를 잠시 품었다가 문이 닫힌 뒤에도 조금씩 앞으로 밀어 줍니다. 그래서 피는 끊기지 않고 흐릅니다.',
@@ -198,7 +198,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Diastole')],
     scenes: [
       {
-        stage: 'body', ...beat(E.avClose, REST.T, NUM.SLOW), xray: 1, cam: 'heartFront', panel: 'chart',
+        stage: 'body', ...beat(E.avClose, REST.T, NUM.SLOW), xray: 1, cam: 'heartFront', shot: 'pull', panel: 'chart',
         title: '④ 탁 — 쉬면서 다시 채운다',
         body: '아래쪽 방이 풀리기 시작하면 압력이 떨어져 나가는 문이 닫힙니다. 이것이 두 번째 소리 "탁"입니다. 곧 들어가는 문이 다시 열리고, 위쪽 방의 피가 흘러 들어와 아래쪽 방이 부풉니다. 아래쪽 방은 한 번 뛰는 시간의 절반 넘게 이렇게 쉬며 채웁니다.',
         why: '심장도 근육이라 쉬어야 합니다. 쉬는 동안 아래쪽 방이 피로 넉넉히 차야, 다음에 충분히 내보낼 수 있습니다.',
@@ -217,7 +217,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Pulmonary circulation')],
     scenes: [
       {
-        stage: 'body', p0: TRIP.ra, p1: TRIP.la, rate: 1 / 14, flow: true, xray: 0, cam: 'lungs',
+        stage: 'body', p0: TRIP.ra, p1: TRIP.la, rate: 1 / 14, flow: true, xray: 0, cam: 'lungs', shot: 'follow',
         title: '폐에 다녀오기',
         body: `빛나는 점이 피 한 방울입니다. 오른쪽 아래 방에서 밀려나 폐로 갑니다. 폐 속 가는 혈관을 지나는 동안 산소를 받아 파란색이 빨간색으로 바뀝니다. 그리고 왼쪽 위쪽 방으로 돌아옵니다. 여기까지 약 ${NUM.LUNG_SEC}초입니다.`,
         why: '폐 속 가는 혈관의 벽은 아주 얇아서, 숨으로 들이마신 공기의 산소가 피로 건너옵니다. 피가 싣고 온 이산화탄소는 반대로 공기로 건너가 숨으로 나갑니다.',
@@ -233,7 +233,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Aorta'), enwiki('Artery')],
     scenes: [
       {
-        stage: 'body', p0: TRIP.la, p1: TRIP.legCap0, rate: 1 / 11, flow: true, xray: 0, cam: 'chest', moves: [{ to: 'body', at: 0.25, dur: 0.3 }],
+        stage: 'body', p0: TRIP.la, p1: TRIP.legCap0, rate: 1 / 11, flow: true, xray: 0, cam: 'chest', shot: 'out',
         title: '왼쪽 심장에서 온몸으로',
         body: '이제 왼쪽 아래 방이 피 한 방울을 대동맥으로 힘껏 밀어냅니다. 대동맥은 몸에서 가장 굵은 혈관입니다. 혈관은 갈라질 때마다 가늘어지며 머리, 팔, 다리로 퍼집니다. 피 한 방울은 지금 발끝을 향해 내려갑니다.',
         why: '오른쪽 심장은 바로 옆 폐에만 보내면 되지만, 왼쪽 심장은 머리끝에서 발끝까지 보내야 합니다. 그래서 왼쪽 아래 방의 벽이 더 두껍고 힘이 셉니다.',
@@ -249,7 +249,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Capillary')],
     scenes: [
       {
-        stage: 'body', p0: TRIP.legCap0, p1: TRIP.legCap1, rate: 1 / 9, flow: true, xray: 0, cam: 'leg',
+        stage: 'body', p0: TRIP.legCap0, p1: TRIP.legCap1, rate: 1 / 9, flow: true, xray: 0, cam: 'leg', shot: 'foot',
         title: '발끝에서 산소를 내려놓기',
         body: '발끝에서 혈관은 머리카락보다 가늘어집니다. 이 가는 혈관을 지나는 동안 피는 산소와 영양분을 세포에 내려놓고, 대신 이산화탄소를 받습니다. 그래서 빨간색이 파란색으로 바뀝니다.',
         why: '혈관이 이렇게 가늘고 많아야 몸의 거의 모든 세포 바로 곁을 피가 지나갈 수 있습니다. 택배 차가 큰길에서 골목으로 들어가 집집마다 들르는 것과 같습니다.',
@@ -265,7 +265,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Vein'), enwiki('Skeletal-muscle pump')],
     scenes: [
       {
-        stage: 'body', p0: TRIP.legCap1, p1: TRIP.back, rate: 1 / 12, flow: true, xray: 0, cam: 'body', moves: [{ to: 'chest', at: 0.82, dur: 0.15 }],
+        stage: 'body', p0: TRIP.legCap1, p1: TRIP.back, rate: 1 / 12, flow: true, xray: 0, cam: 'body', shot: 'back',
         title: '다시 심장으로',
         body: '파래진 피는 정맥을 타고 심장으로 돌아옵니다. 다리에서는 피가 아래에서 위로 올라가야 합니다. 걸을 때 다리 근육이 정맥을 짜 주고, 정맥 속 작은 문이 피가 거꾸로 내려가지 않게 막아 줍니다. 오른쪽 위쪽 방에 닿으면 한 바퀴, 약 1분입니다.',
         why: '정맥에는 심장처럼 한쪽으로만 열리는 작은 문이 군데군데 있습니다. 근육이 짜면 피는 문이 열리는 위쪽으로만 밀려 올라갑니다. 치약 튜브를 아래에서부터 짜 올리는 것과 비슷합니다.',
@@ -284,7 +284,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Cardiac output'), enwiki('Heart rate')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, hr: HR_RUN, xray: 1, cam: 'heartFront', panel: 'hr',
+        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, hr: HR_RUN, xray: 1, cam: 'heartFront', shot: 'run', panel: 'hr',
         title: '달리면 심장은 어떻게 할까',
         body: `막대를 움직여 빠르기를 바꿔 보세요. 달릴 때(1분에 ${NUM.HR_RUN}번) 이 모형은 한 번에 약 ${NUM.RUN_SV} mL, 1분에 약 ${NUM.RUN_CO} L를 내보냅니다. 쉴 때(${NUM.CO} L)의 약 ${NUM.RUN_X}배입니다. 빨리 뛸 뿐 아니라 한 번에 더 세게 짭니다.`,
         why: '달리면 근육이 산소를 훨씬 많이 씁니다. 그래서 심장은 더 자주, 더 세게 뛰어 피를 더 많이 보냅니다. 숨이 가빠지는 것도 같은 까닭입니다.',
@@ -300,7 +300,7 @@ export const TOPICS: Topic[] = [
     sources: [enwiki('Blood pressure'), enwiki('Pulse')],
     scenes: [
       {
-        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 0, cam: 'heartFront', panel: 'pulse',
+        stage: 'body', p0: 0, p1: 8, rate: 1 / 8, keep: true, xray: 0, cam: 'heartFront', shot: 'sway', panel: 'pulse',
         title: '혈압 120/80과 내 맥박',
         body: `병원에서 재는 혈압 "120/80"은 동맥 속 압력의 가장 높은 값과 가장 낮은 값입니다. 이 모형에서는 약 ${NUM.SYS}/${NUM.DIA}입니다. 손목 엄지 쪽에 손가락 두 개를 대면 맥박이 느껴집니다. 맥박이 뛸 때마다 단추를 눌러 보세요. 화면의 심장이 내 빠르기로 뜁니다.`,
         why: '가장 높은 값은 심장이 피를 밀어낼 때, 가장 낮은 값은 심장이 쉬는 동안의 압력입니다. 쉬는 동안에도 압력이 0이 되지 않는 것은, 늘어났던 대동맥이 오므라들며 피를 계속 밀어 주기 때문입니다.',

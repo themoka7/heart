@@ -288,7 +288,10 @@ function run(n: number, delay: number) {
   const sc = STEPS[n].scene;
   runTimer = window.setTimeout(() => {
     if (id !== runId) return;
-    view.set(stateOf(sc, false));
+    // 조명(lit)은 go() 가 시작한 불 켜기를 끊지 않게 빼고
+    const { lit: _lit, ...st } = stateOf(sc, false);
+    void _lit;
+    view.set(st);
     view.animate({ t: 1 }, playSec(sc), 'none', () => {
       if (id !== runId) return;
       // 가만히 있으면 다음 장면으로 (도착 화면 = 다음 장면의 첫 화면이라 끊기지 않는다)
@@ -326,7 +329,8 @@ function go(n: number, opts: { instant?: boolean; chapter?: boolean } = {}) {
   if (opts.instant) {
     view.set(a);
     view.snap();
-    view.flyTo(view.pose(sc.cam), true);
+    view.setShot(sc.shot ?? null, sc.cam);
+    view.flyToScene(true);
     start = 50;
   } else if (stageChanged) {
     // 무대가 바뀐다: 지금 화면에서 대상으로 다가가 화면을 채운 뒤, 같은 모습의 새 무대로 바꾸고 물러난다 (끊기지 않게)
@@ -336,19 +340,23 @@ function go(n: number, opts: { instant?: boolean; chapter?: boolean } = {}) {
       if (idx !== n) return;
       view.set(a);
       view.flyTo(z.in, true);
-      view.flyTo(view.pose(sc.cam), false, 2800);
+      view.setShot(sc.shot ?? null, sc.cam);
+      view.flyToScene(false, 2800);
       if (sc.enter) flash(sc.enter, '');
     }, DIVE_MS);
     start = DIVE_MS + 1400;
   } else {
     // 같은 무대: 축을 이어 붙이지 않고 이 장면의 처음 모습으로 (박동 시간을 되감으면 심장이 수십 번 빠르게 뛰어 보인다)
     view.set(a);
-    view.flyTo(view.pose(sc.cam), false, 2000);
+    view.setShot(sc.shot ?? null, sc.cam);
+    view.flyToScene(false, 2000);
     start = 900;
   }
   // 장면 도중의 카메라 이동 — 진행 비율(at)로 적어 두어 다큐 모드와 같은 순간에
   // ?still(스크린샷 확인용)에서는 예정된 카메라 이동을 하지 않는다 — 고정해 둔 구도를 덮어쓰지 않게
   if (!qs.has('still')) moveTimers = (sc.moves ?? []).map((m) => window.setTimeout(() => { if (idx === n && !doc.active) view.flyTo(view.pose(m.to), false, (m.dur / sc.rate) * 1000); }, start + (m.at / sc.rate) * 1000));
+  // 어둠에서 시작하는 장면(첫 장면): 박동 몇 번을 어둠 속 테두리 빛으로 보인 뒤 불이 켜진다
+  if (sc.dark) view.animate({ lit: 1 }, qs.has('still') ? 0.01 : 5, 'power2.inOut');
   renderCard(s);
   setCallout(sc);
   run(n, start);
@@ -519,6 +527,7 @@ const doc = new DocPlayer(
 );
 doc.prefetch();
 docActive = () => doc.active;
+view.onThump = (k) => doc.thump(k);
 
 /** 다큐 모드 전체 길이 (음성 파일이 없으면 추정) — 첫 화면에 'N분' */
 async function docMinutes(from = 0): Promise<number> {
@@ -683,9 +692,10 @@ const start = fromHash();
 if (start >= 0) go(start, { instant: true, chapter: false });
 else {
   // 첫 화면 뒤: 뛰고 있는 심장 — 첫 프레임부터 움직이게 (docs/directing.md)
-  view.set({ ...stateOf(STEPS[0].scene, false), t: 1 });
+  view.set({ ...stateOf(STEPS[0].scene, true) });
   view.snap();
-  view.flyTo(view.pose(STEPS[0].scene.cam), true);
+  view.setShot(STEPS[0].scene.shot ?? null, STEPS[0].scene.cam);
+  view.flyToScene(true);
   renderToc();
   hud();
   intro();

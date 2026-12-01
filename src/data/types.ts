@@ -3,7 +3,7 @@
  * 장면은 축 p(피 한 방울이 출발한 뒤 지난 시간, 초)의 구간 p0 → p1 을 정한다.
  * 진행 t(0 → 1)가 정해진 빠르기(rate, 진행/초)로 그 사이를 흐른다. 박동 화면은 p 를 박동 길이로 나눈 나머지로 그린다.
  */
-import type { CamPreset, Stage } from '../view/HeartView';
+import type { CamPreset, Shot, Stage } from '../view/HeartView';
 
 export type ChapterId = 'open' | 'rooms' | 'beat' | 'trip' | 'change' | 'finale';
 
@@ -31,6 +31,10 @@ export interface Scene {
   /** 0 = 사실적인 겉모양, 1 = 속 보기(반투명한 겉 + 안쪽 방 · 문 · 피 흐름). 없으면 1 */
   xray?: number;
   cam: CamPreset;
+  /** 움직이는 구도 (HeartView 의 Shot) — 없으면 cam 에 멈춘 구도 + 천천히 돎 */
+  shot?: Shot;
+  /** 어둠에서 시작해 불이 켜진다 (첫 장면) */
+  dark?: boolean;
   /** 장면 도중 카메라가 옮겨 갈 구도들 — at · dur 은 장면 진행(0 → 1) 비율이라 일반 모드와 다큐 모드에서 같은 순간에 움직인다 */
   moves?: { to: CamPreset; at: number; dur: number }[];
   /** 피 한 방울(빛나는 점)을 보인다 */

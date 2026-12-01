@@ -25,7 +25,9 @@ export type Cue =
   /** 장면의 비행(계산 시간)을 이 때부터 흘린다 */
   | { at: At; ramp: true; dur?: number }
   /** 침묵 비트: 이 때 직전 0.9초 동안 음악을 끊고, 이 때 종소리 (영상 전체에 한 번만 — docs/directing.md) */
-  | { at: At; silence: true };
+  | { at: At; silence: true }
+  /** 숨 고르기: 이 때 직전 0.9초 동안 배경음만 낮춘다 (종소리 없음 — 화면의 소리 '쿵'이 들어올 자리) */
+  | { at: At; hush: true };
 
 export interface DocScene {
   sentences: Sentence[];
@@ -53,4 +55,6 @@ export interface ResolvedScene {
   ramp: { at: number; dur: number };
   /** 침묵 비트 시각(초) */
   silences: number[];
+  /** 숨 고르기 시각(초) */
+  hushes: number[];
 }

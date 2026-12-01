@@ -1,4 +1,4 @@
-import { DOC_SCENES } from '../data/documentary';
+import { DOC_PATCH, DOC_SCENES } from '../data/documentary';
 import { EN_SENTENCES } from '../data/en';
 import { EN } from '../i18n';
 import type { Topic } from '../data/types';
@@ -100,7 +100,11 @@ export function sceneScript(t: Topic, i: number): DocScene {
   }
   const sentences: Sentence[] = splitSentences(t.scenes[i].body).map((text) => ({ text }));
   if (i === 0) sentences.unshift(introSentence(t));
-  return spoken({ sentences, cues: [] });
+  const pt = DOC_PATCH[key];
+  if (!pt) return spoken({ sentences, cues: [] });
+  if (pt.hook) sentences.splice(1, 0, { text: EN ? pt.hook.en : pt.hook.ko });
+  for (const [k, v] of Object.entries(pt.pauses ?? {})) if (sentences[+k]) sentences[+k] = { ...sentences[+k], pause: v };
+  return spoken({ sentences, cues: pt.cues });
 }
 
 /** 음성 파일이 없을 때 문장 길이 추정 (차분한 낭독 기준, 1배속) */

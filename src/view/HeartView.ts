@@ -29,6 +29,13 @@ export interface Pose {
 }
 export type Stage = 'body';
 export type CamPreset = 'heartFront' | 'heartSide' | 'valves' | 'signal' | 'lungs' | 'chest' | 'body' | 'leg' | 'finale' | 'wide';
+/**
+ * 움직이는 구도 (장면마다 하나). 매 프레임 화면 상태(진행 t · 박동 시각 · 피 한 방울 자리 · 조명)로 카메라를 정한다 — 건너뛰어도 같은 순간이면 같은 구도.
+ *  reveal 어둠 속 가까이 → 불이 켜지며 물러나 심장 전체 · orbit 겉이 투명해지는 동안 돌아 들어감 · doors 지금 열린 문 쪽으로 시선
+ *  signal 전기 신호를 따라감 · push 위쪽 방으로 다가감 · lub 들어가는 문 가까이 · tilt 뿜어 나가는 피를 따라 위로 · pull 나가는 문에서 물러남
+ *  follow / out / foot / back 피 한 방울을 따라감(심장에서 멀어질수록 물러나 몸의 크기가 드러남) · run 빠르게 흔들리며 돎 · sway 천천히 흔들림
+ */
+export type Shot = 'reveal' | 'orbit' | 'doors' | 'signal' | 'push' | 'lub' | 'tilt' | 'pull' | 'follow' | 'out' | 'foot' | 'back' | 'run' | 'sway';
 
 export interface ViewState {
   stage: Stage;
@@ -52,6 +59,8 @@ export interface ViewState {
   keep: number;
   /** 0 = 사실적인 겉모양(모델), 1 = 겉이 반투명해지고 안쪽 방 · 문 · 피 흐름이 보인다 */
   xray: number;
+  /** 조명 0 = 어둠(박동마다 테두리 빛만 번쩍), 1 = 보통 — 첫 장면이 어둠에서 드러난다 */
+  lit: number;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -201,9 +210,9 @@ export class HeartView {
   private lastBeatT = 0;
   private extra = 0;
 
-  private st: ViewState = { stage: 'body', t: 0, rate: 1 / 10, p0: 0, p1: 0, d0: 0, d1: 0, flow: 0, fin: 0, hr: HR_REST, keep: 0, xray: 1 };
+  private st: ViewState = { stage: 'body', t: 0, rate: 1 / 10, p0: 0, p1: 0, d0: 0, d1: 0, flow: 0, fin: 0, hr: HR_REST, keep: 0, xray: 1, lit: 1 };
   private tweens: Record<string, gsap.core.Tween | null> = {};
-  private camTween: { t0: number; dur: number; from: Pose; to: Pose } | null = null;
+  private camTween: { t0: number; dur: number; from: Pose; to: Pose; live: boolean } | null = null;
   private insets = { left: 0, bottom: 0 };
   private noTop = false;
   private needSync = false;
@@ -212,6 +221,20 @@ export class HeartView {
   private low: boolean;
   private drift = 0;
   onChange: (() => void) | null = null;
+  /** '쿵'(들어가는 문이 닫힘) · '탁'(나가는 문이 닫힘) 순간 — 다큐 모드 소리 */
+  onThump: ((kind: 'lub' | 'dub') => void) | null = null;
+  private shot: Shot | null = null;
+  private shotCam: CamPreset = 'heartFront';
+  /** 사용자가 화면을 끌면 그 장면이 끝날 때까지 구도를 따라가지 않는다 */
+  private shotHold = false;
+  private keyLight!: THREE.DirectionalLight;
+  private rimLight!: THREE.DirectionalLight;
+  private ambLight!: THREE.AmbientLight;
+  /** 쿵 · 탁 의 흔들림 */
+  private shakeOff = new THREE.Vector3();
+  private shakeT0 = -99;
+  private shakeAmp = 0;
+  private poseFresh = false;
 
   constructor(private root: HTMLElement) {
     const qs = new URLSearchParams(location.search);
@@ -238,7 +261,10 @@ export class HeartView {
     this.controls.enablePan = false;
     this.controls.minDistance = 4;
     this.controls.maxDistance = 900;
-    this.controls.addEventListener('start', () => (this.camTween = null));
+    this.controls.addEventListener('start', () => {
+      this.camTween = null;
+      this.shotHold = true;
+    });
 
     const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: qs.has('lq') ? 0 : this.low ? 2 : 4 });
     this.composer = new EffectComposer(this.renderer, rt);
@@ -251,7 +277,10 @@ export class HeartView {
     key.position.set(8, 14, 16);
     const rimL = new THREE.DirectionalLight(0x8fb4ff, 0.9);
     rimL.position.set(-12, 6, -10);
-    this.scene.add(key, rimL, new THREE.AmbientLight(0x3a3040, 0.7));
+    this.ambLight = new THREE.AmbientLight(0x3a3040, 0.7);
+    this.keyLight = key;
+    this.rimLight = rimL;
+    this.scene.add(key, rimL, this.ambLight);
 
     const rvMid = RV.base.clone().addScaledVector(AXIS, RV.len * 0.5);
     const lvMid = LV.base.clone().addScaledVector(AXIS, LV.len * 0.5);
@@ -883,6 +912,87 @@ export class HeartView {
         return portrait ? { pos: V(70, -15, 470), look: V(0, -42, 0) } : { pos: V(60, -10, 300), look: V(0, -40, 0) };
     }
   }
+  /** 지금 장면의 구도 — 움직이는 구도(shot)면 지금 순간의 자리 */
+  scenePose(): Pose {
+    if (!this.shot) return this.pose(this.shotCam);
+    const portrait = this.root.clientWidth < this.root.clientHeight;
+    const pn = portrait ? 1.3 : 1;
+    const pw = portrait ? 1.5 : 1;
+    const t = clamp01(this.st.t);
+    const sway = Math.sin(this.time * 0.21);
+    const tb = this.beatT();
+    const e = this.beat.ev;
+    const mid = (a: THREE.Vector3, b: THREE.Vector3) => a.clone().add(b).multiplyScalar(0.5);
+    const at = (look: THREE.Vector3, dist: number, az: number, el: number): Pose => {
+      const dir = V(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el));
+      return { pos: look.clone().addScaledVector(dir, dist), look };
+    };
+    const C = V(0.2, 0, 0);
+    switch (this.shot) {
+      case 'reveal': {
+        // 「죠스」의 숨기기: 어둠 속 가까이(심장 일부) → 불이 켜지며 물러나 전체
+        const k = sstep(0, 1, this.st.lit);
+        return at(C, (11 + 20 * k) * pn, -0.62 + 0.79 * k + 0.04 * sway, 0.32 - 0.19 * k);
+      }
+      case 'orbit':
+        return at(C, 31 * pn, -0.5 + 0.85 * sstep(0, 1, t) + 0.04 * sway, 0.14);
+      case 'doors': {
+        // 시선이 지금 열린 문으로: 들어가는 문(채우는 동안) ↔ 나가는 문(뿜는 동안)
+        const w = sstep(e.avOpen - 0.03, e.avOpen + 0.06, tb) * (1 - sstep(e.avClose - 0.02, e.avClose + 0.07, tb));
+        const look = this.inner(mid(VALVES.tri.c, VALVES.mit.c)).lerp(this.inner(mid(VALVES.pul.c, VALVES.aor.c)), w);
+        return at(look, 20 * pn, 0.02 + 0.3 * w + 0.03 * sway, 0.7);
+      }
+      case 'signal': {
+        const pr = this.beat.pr;
+        const sig = SA.clone().lerp(AV, sstep(0, 0.09, tb)).lerp(APEX, sstep(pr - 0.01, pr + 0.09, tb));
+        return at(this.inner(sig).lerp(C, 0.35), 19 * pn, -0.42 + 0.25 * sstep(0, 0.3, tb), 0.26);
+      }
+      case 'push':
+        return at(this.inner(mid(LA.c, RA.c)).lerp(C, 0.3), (31 - 11 * sstep(0, 1, t)) * pn, 0.1 + 0.04 * sway, 0.24);
+      case 'lub':
+        return at(this.inner(mid(VALVES.tri.c, VALVES.mit.c)), (23 - 6 * sstep(0, 1, t)) * pn, -0.12, 0.42);
+      case 'tilt': {
+        const k = sstep(0.05, 0.95, t);
+        const lvMid = LV.base.clone().addScaledVector(AXIS, LV.len * 0.5);
+        return at(this.inner(lvMid).lerp(this.inner(VALVES.aor.c).add(V(0, 3.5, 0)), k), 26 * pn, 0.3 - 0.1 * k, 0.06 + 0.26 * k);
+      }
+      case 'pull': {
+        const k = sstep(0.1, 1, t);
+        return at(this.inner(VALVES.aor.c).lerp(C, k), (16 + 15 * k) * pn, 0.08 + 0.1 * k, 0.42 - 0.28 * k);
+      }
+      case 'follow': {
+        const d = this.dropLook();
+        return at(d.multiplyScalar(0.8), 68 * pn, 0.1 + 0.06 * sway, 0.16);
+      }
+      case 'out':
+      case 'back': {
+        // 피 한 방울을 따라가며, 심장에서 멀어질수록 물러난다 → 몸 전체의 크기가 드러난다
+        const d = this.dropLook();
+        const r = d.length();
+        return at(d.multiplyScalar(0.72), ((this.shot === 'out' ? 60 : 44) + 1.3 * r) * pw, 0.22 + 0.05 * sway, 0.06);
+      }
+      case 'foot':
+        return at(this.dropLook(), 36 * pw, 0.5 + 0.35 * t, 0.3);
+      case 'run':
+        return at(C, 31 * pn, 0.17 + 0.32 * Math.sin(this.time * 0.33), 0.15 + 0.05 * Math.sin(this.time * 0.5));
+      case 'sway':
+      default:
+        return at(C, 31 * pn, 0.17 + 0.14 * Math.sin(this.time * 0.15), 0.13 + 0.04 * Math.sin(this.time * 0.11));
+    }
+  }
+  /** 속(innerG) 크기로 줄인 자리 */
+  private inner(v: THREE.Vector3) {
+    return v.clone().applyMatrix4(this.innerG.matrix);
+  }
+  /** 피 한 방울 자리를 조금 뒤쪽까지 평균 — 카메라가 덜컹이지 않게 (상태만으로 계산) */
+  private dropLook() {
+    const span = Math.max(0.2, (this.st.p1 - this.st.p0) * 0.03);
+    const p = this.p();
+    const acc = V(0, 0, 0);
+    for (let i = 0; i < 7; i++) acc.add(this.dropAt(p - (span * i) / 6).pos);
+    return acc.multiplyScalar(1 / 7);
+  }
+
   /** 무대가 하나라 다가가 바꾸는 전환이 없다 (다른 작품과 같은 틀) */
   zoomPair(_from: Stage, _to: Stage, _toP = 0): { out: Pose; in: Pose } {
     void _from; void _to; void _toP;
@@ -907,11 +1017,27 @@ export class HeartView {
       this.camera.position.copy(p.pos);
       this.controls.target.copy(p.look);
       this.camTween = null;
+      this.poseFresh = true;
       return;
     }
-    this.camTween = { t0: performance.now(), dur, from: this.currentPose(), to: p };
+    this.camTween = { t0: performance.now(), dur, from: this.currentPose(), to: p, live: false };
+  }
+  /** 장면의 구도를 정한다 (움직이는 구도가 있으면 그것) */
+  setShot(shot: Shot | null, cam: CamPreset) {
+    this.shot = shot;
+    this.shotCam = cam;
+    this.shotHold = false;
+  }
+  /** 장면의 구도로 — 움직이는 구도면 움직이는 목표를 따라가며 */
+  flyToScene(instant = false, dur = 1800) {
+    if (instant) return this.flyTo(this.scenePose(), true);
+    this.camTween = { t0: performance.now(), dur, from: this.currentPose(), to: this.scenePose(), live: true };
   }
   setPoseBetween(a: Pose, b: Pose, k: number) {
+    this.poseFresh = true;
+    this.poseBetween(a, b, k);
+  }
+  private poseBetween(a: Pose, b: Pose, k: number) {
     const look = a.look.clone().lerp(b.look, k);
     const oa = a.pos.clone().sub(a.look), ob = b.pos.clone().sub(b.look);
     const la = Math.max(oa.length(), 1e-6), lb = Math.max(ob.length(), 1e-6);
@@ -1039,6 +1165,10 @@ export class HeartView {
     const dt = this.still ? 0 : Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
+    // 지난 프레임에 더한 흔들림을 빼 둔다 (다큐 플레이어가 구도를 새로 정했으면 이미 빠져 있음)
+    if (!this.poseFresh) this.camera.position.sub(this.shakeOff);
+    this.poseFresh = false;
+    this.shakeOff.set(0, 0, 0);
     // 장면이 끝난 뒤에도 실제 빠르기로 계속 뛴다 (keep)
     if (this.st.keep > 0.5 && this.st.t >= 1 && !this.still) {
       this.extra += dt;
@@ -1053,6 +1183,13 @@ export class HeartView {
     let dtb = tb - this.lastBeatT;
     if (dtb < -this.beat.T / 2) dtb += this.beat.T;
     if (dtb < 0 || dtb > 0.2) dtb = 0;
+    // 쿵(들어가는 문이 닫힘) · 탁(나가는 문이 닫힘): 그 순간을 지나면 흔들림 + 소리
+    if (dtb > 0) {
+      const prev = tb - dtb;
+      const cross = (x: number) => (prev < x && tb >= x) || (prev < x - this.beat.T && tb >= x - this.beat.T);
+      if (cross(this.beat.ev.mvClose)) this.thump('lub');
+      else if (cross(this.beat.ev.avClose)) this.thump('dub');
+    }
     this.lastBeatT = tb;
     const s = this.sample();
     const pos = this.parts.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1072,11 +1209,16 @@ export class HeartView {
     pos.needsUpdate = true;
 
     if (this.camTween) {
-      const { t0, dur, from, to } = this.camTween;
+      const { t0, dur, from, live } = this.camTween;
+      const to = live ? this.scenePose() : this.camTween.to;
       const k = Math.min(1, (now - t0) / dur);
       const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
-      this.setPoseBetween(from, to, e);
+      this.poseBetween(from, to, e);
       if (k >= 1) this.camTween = null;
+    } else if (this.shot && !this.shotHold && this.controls.enabled) {
+      const sp = this.scenePose();
+      this.camera.position.copy(sp.pos);
+      this.controls.target.copy(sp.look);
     } else if (this.controls.enabled && !this.still) {
       // 켄 번스: 멈춘 장면도 아주 천천히 돈다
       this.drift += dt;
@@ -1091,6 +1233,25 @@ export class HeartView {
       this.controls.target.copy(fp.look);
       this.camTween = null;
     }
+
+    // 흔들림: 쿵은 크게, 탁은 작게 — 가까이 볼 때만. 카메라를 옆 · 위로 잠깐 떨게 한다
+    const camDist = this.camera.position.distanceTo(this.controls.target);
+    const sk = this.shakeAmp * Math.exp(-(this.time - this.shakeT0) * 8);
+    if (sk > 0.002 && camDist < 90 && !this.still) {
+      const tau = this.time - this.shakeT0;
+      const right = V(1, 0, 0).applyQuaternion(this.camera.quaternion);
+      const up = V(0, 1, 0).applyQuaternion(this.camera.quaternion);
+      this.shakeOff.addScaledVector(right, Math.sin(tau * 47) * sk * camDist * 0.012).addScaledVector(up, Math.cos(tau * 38) * sk * camDist * 0.016);
+      this.camera.position.add(this.shakeOff);
+    }
+    // 조명: 어둠(lit 0)에서는 박동마다 테두리 빛만 번쩍 → 불이 켜지며 심장이 드러난다
+    const lit = clamp01(this.st.lit);
+    this.keyLight.intensity = 1.6 * (0.02 + 0.98 * lit) + 0.5 * sk;
+    this.rimLight.intensity = 0.9 * (0.3 + 0.7 * lit) + (2.4 - 1.8 * lit) * sk;
+    this.ambLight.intensity = 0.7 * (0.05 + 0.95 * lit);
+    this.scene.environmentIntensity = 0.55 * (0.03 + 0.97 * lit) + 0.15 * sk;
+    // 혈관 · 배경까지 함께 어둡게: 노출을 낮추고, 박동(쿵 · 탁)마다 잠깐 밝아진다
+    this.renderer.toneMappingExposure = 0.95 * (0.12 + 0.88 * lit) * (1 + 2.5 * sk * (1 - lit));
 
     // 속 보기: 장면 값으로 부드럽게 (겉 → 반투명 → 안쪽 방 · 문 · 피 흐름)
     const want = this.modelReady ? this.st.xray : 1;
@@ -1155,10 +1316,16 @@ export class HeartView {
     }
     this.parts.visible = dist < 140 && xk > 0.4;
     this.sigPulse.visible = this.sigPulse.visible && xk > 0.4;
-    this.bloom.strength = this.st.fin > 0.5 ? 0.55 : 0.35;
+    this.bloom.strength = (this.st.fin > 0.5 ? 0.55 : 0.35) + 0.25 * sk;
     this.camera.updateMatrixWorld();
     this.drawLabels();
     this.composer.render();
+  }
+
+  private thump(kind: 'lub' | 'dub') {
+    this.shakeT0 = this.time;
+    this.shakeAmp = kind === 'lub' ? 1 : 0.6;
+    this.onThump?.(kind);
   }
 
   info() {
