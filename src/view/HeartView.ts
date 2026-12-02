@@ -301,6 +301,8 @@ export class HeartView {
     this.resize();
     this.sync();
     this.flyTo(this.pose('heartFront'), true);
+    // GSAP 를 이 그리기 루프에서 함께 돌린다 — 따로 돌면 상태(t)가 바뀌는 때와 카메라를 정하는 때가 프레임마다 엇갈려 움직이는 구도가 떨린다
+    gsap.ticker.remove(gsap.updateRoot);
     const loop = () => {
       this.frame();
       requestAnimationFrame(loop);
@@ -938,9 +940,9 @@ export class HeartView {
         return at(C, 31 * pn, -0.5 + 0.85 * sstep(0, 1, t) + 0.04 * sway, 0.14);
       case 'doors': {
         // 시선이 지금 열린 문으로: 들어가는 문(채우는 동안) ↔ 나가는 문(뿜는 동안)
-        const w = sstep(e.avOpen - 0.03, e.avOpen + 0.06, tb) * (1 - sstep(e.avClose - 0.02, e.avClose + 0.07, tb));
+        const w = sstep(e.avOpen - 0.06, e.avOpen + 0.1, tb) * (1 - sstep(e.avClose - 0.04, e.avClose + 0.12, tb));
         const look = this.inner(mid(VALVES.tri.c, VALVES.mit.c)).lerp(this.inner(mid(VALVES.pul.c, VALVES.aor.c)), w);
-        return at(look, 20 * pn, 0.02 + 0.3 * w + 0.03 * sway, 0.7);
+        return at(look, 20 * pn, 0.06 + 0.12 * w + 0.03 * sway, 0.7);
       }
       case 'signal': {
         const pr = this.beat.pr;
@@ -974,7 +976,7 @@ export class HeartView {
       case 'foot':
         return at(this.dropLook(), 36 * pw, 0.5 + 0.35 * t, 0.3);
       case 'run':
-        return at(C, 31 * pn, 0.17 + 0.32 * Math.sin(this.time * 0.33), 0.15 + 0.05 * Math.sin(this.time * 0.5));
+        return at(C, 31 * pn, 0.17 + 0.18 * Math.sin(this.time * 0.25), 0.15 + 0.03 * Math.sin(this.time * 0.3));
       case 'sway':
       default:
         return at(C, 31 * pn, 0.17 + 0.14 * Math.sin(this.time * 0.15), 0.13 + 0.04 * Math.sin(this.time * 0.11));
@@ -1162,6 +1164,7 @@ export class HeartView {
 
   private frame() {
     const now = performance.now();
+    gsap.updateRoot(now / 1000);
     const dt = this.still ? 0 : Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     this.time += dt;
@@ -1187,8 +1190,10 @@ export class HeartView {
     if (dtb > 0) {
       const prev = tb - dtb;
       const cross = (x: number) => (prev < x && tb >= x) || (prev < x - this.beat.T && tb >= x - this.beat.T);
-      if (cross(this.beat.ev.mvClose)) this.thump('lub');
-      else if (cross(this.beat.ev.avClose)) this.thump('dub');
+      // 느리게 볼 때(실제의 1/5 보다 느림)만 화면이 흔들린다 — 실제 빠르기에서는 1초에 몇 번씩 흔들려 어지럽다
+      const slow = dt > 0 && dtb / dt < 0.2;
+      if (cross(this.beat.ev.mvClose)) this.thump('lub', slow);
+      else if (cross(this.beat.ev.avClose)) this.thump('dub', slow);
     }
     this.lastBeatT = tb;
     const s = this.sample();
@@ -1236,12 +1241,15 @@ export class HeartView {
 
     // 흔들림: 쿵은 크게, 탁은 작게 — 가까이 볼 때만. 카메라를 옆 · 위로 잠깐 떨게 한다
     const camDist = this.camera.position.distanceTo(this.controls.target);
-    const sk = this.shakeAmp * Math.exp(-(this.time - this.shakeT0) * 8);
-    if (sk > 0.002 && camDist < 90 && !this.still) {
+    const decay = Math.exp(-(this.time - this.shakeT0) * 8);
+    // 빛 번쩍: 느리게 볼 때 + 어둠 속(첫 장면 — 박동마다 테두리만 보이게)
+    const sk = (this.shakeSlow || this.st.lit < 0.6 ? this.shakeAmp : 0) * decay;
+    const shk = (this.shakeSlow ? this.shakeAmp : 0) * decay;
+    if (shk > 0.002 && camDist < 90 && !this.still) {
       const tau = this.time - this.shakeT0;
       const right = V(1, 0, 0).applyQuaternion(this.camera.quaternion);
       const up = V(0, 1, 0).applyQuaternion(this.camera.quaternion);
-      this.shakeOff.addScaledVector(right, Math.sin(tau * 47) * sk * camDist * 0.012).addScaledVector(up, Math.cos(tau * 38) * sk * camDist * 0.016);
+      this.shakeOff.addScaledVector(right, Math.sin(tau * 31) * shk * camDist * 0.004).addScaledVector(up, Math.cos(tau * 26) * shk * camDist * 0.006);
       this.camera.position.add(this.shakeOff);
     }
     // 조명: 어둠(lit 0)에서는 박동마다 테두리 빛만 번쩍 → 불이 켜지며 심장이 드러난다
@@ -1322,8 +1330,10 @@ export class HeartView {
     this.composer.render();
   }
 
-  private thump(kind: 'lub' | 'dub') {
+  private shakeSlow = false;
+  private thump(kind: 'lub' | 'dub', slow: boolean) {
     this.shakeT0 = this.time;
+    this.shakeSlow = slow;
     this.shakeAmp = kind === 'lub' ? 1 : 0.6;
     this.onThump?.(kind);
   }
